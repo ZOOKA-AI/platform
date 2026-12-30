@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ChatLayout from "@/app/(chat)/layout";
 import { useSidebar } from "@/components/ui/sidebar";
+import { requireTestValue } from "@/tests/helpers/require-test-value";
 
 type SidebarReader = (props: { children: ReactNode }) => Promise<ReactNode>;
 
@@ -14,7 +15,10 @@ const mocks = vi.hoisted(() => ({
   entitlements: vi.fn(),
   platformRole: vi.fn(),
   appSidebar: vi.fn(),
-  billingProvider: vi.fn(({ children }: { children: ReactNode; value: Record<string, unknown> }) => children),
+  billingProvider: vi.fn(
+    ({ children }: { children: ReactNode; value: Record<string, unknown> }) =>
+      children
+  ),
   navContext: null as ReturnType<typeof useSidebar> | null,
   pageContext: null as ReturnType<typeof useSidebar> | null,
 }));
@@ -86,10 +90,14 @@ function SidebarConsumer() {
 }
 
 async function renderLayoutChild(children: ReactNode) {
+  // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
   expect(isValidElement(ChatLayout({ children }))).toBe(true);
+  // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
   expect(mocks.reader).toBeTypeOf("function");
   // Do not wrap the child in a provider here: the production layout must supply it.
-  return renderToStaticMarkup(await mocks.reader!({ children }));
+  return renderToStaticMarkup(
+    await requireTestValue(mocks.reader)({ children })
+  );
 }
 
 function workspace() {

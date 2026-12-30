@@ -42,7 +42,9 @@ const session = {
   status: "running",
 };
 const runDb = bindIntegrationActor(actor, async (work) => {
-  if (state.cancelled) throw new Error("task_not_active");
+  if (state.cancelled) {
+    throw new Error("task_not_active");
+  }
   return work();
 });
 const run = () =>
@@ -77,7 +79,9 @@ beforeEach(() => {
   );
   state.close.mockResolvedValue(undefined);
   state.read.mockImplementation(async () => {
-    if (state.cancelOnRead) state.cancelled = true;
+    if (state.cancelOnRead) {
+      state.cancelled = true;
+    }
     return { ok: true, url: "https://synthetic.invalid/", text: "synthetic" };
   });
 });

@@ -4,6 +4,7 @@ import {
   createWorkflowAutomationTools,
   type WorkflowAuthority,
 } from "@/lib/ai/tools/workflow-automation";
+import { requireTestValue } from "@/tests/helpers/require-test-value";
 
 const mock = vi.hoisted(() => ({
   fetch: vi.fn(),
@@ -94,7 +95,7 @@ const tenantDigest = createHash("sha256")
   .update(ctx.organizationId)
   .digest("hex")
   .slice(0, 24);
-const platformSuffix = "platform-" + tenantDigest;
+const platformSuffix = `platform-${tenantDigest}`;
 const wait = {
   id: "wait",
   name: "Approval receiver",
@@ -162,7 +163,9 @@ beforeEach(() => {
   const keys = new Set<string>();
   let receipt: unknown;
   mock.claim.mockImplementation(async ({ externalId, payload }) => {
-    if (keys.has(externalId)) return false;
+    if (keys.has(externalId)) {
+      return false;
+    }
     keys.add(externalId);
     receipt = payload;
     return true;
@@ -179,14 +182,16 @@ it("binds a human-approved version to its verified webhook and recovers an accep
   const tools = createWorkflowAutomationTools(ctx);
   const action = tools.trigger_n8n_workflow;
   expect(action.needsApproval).toBe(true);
-  const summary = await tools.list_approved_n8n_workflows.execute!({}, options);
+  const summary = await requireTestValue(
+    tools.list_approved_n8n_workflows.execute
+  )({}, options);
   expect(summary).toEqual({
     ok: true,
     source: "workspace_registry",
     workflows: [{ workflowId: "a", workflowVersion: "release1" }],
   });
   for (let i = 0; i < 2; i++) {
-    expect(await action.execute!(input, options)).toEqual({
+    expect(await requireTestValue(action.execute)(input, options)).toEqual({
       ok: true,
       workflowId: "a",
       status: "accepted",
@@ -205,7 +210,7 @@ it("binds a human-approved version to its verified webhook and recovers an accep
       entry.resumeSignature
   );
   expect(mock.fetch.mock.calls[0][0]).toBe(
-    origin + "/api/v1/executions/51?includeData=true"
+    `${origin}/api/v1/executions/51?includeData=true`
   );
   expect(JSON.parse(writes[0][1].body)).toEqual({
     routeScope: "platform",
@@ -224,16 +229,18 @@ it("binds a human-approved version to its verified webhook and recovers an accep
 
 it("does not repost when a permitted webhook response is lost", async () => {
   mock.fetch.mockImplementation(async (_url, init) => {
-    if (init.method === "POST") throw new Error("fixture disconnection");
+    if (init.method === "POST") {
+      throw new Error("fixture disconnection");
+    }
     return Response.json(current);
   });
   const { trigger_n8n_workflow: action } = createWorkflowAutomationTools(ctx);
   const results = await Promise.all([
-    action.execute!(input, options),
-    action.execute!(input, options),
+    requireTestValue(action.execute)(input, options),
+    requireTestValue(action.execute)(input, options),
   ]);
   expect(results).toEqual(
-    Array(2).fill({
+    new Array(2).fill({
       ok: false,
       workflowId: "a",
       status: "not_confirmed",
@@ -300,10 +307,9 @@ it.each([
 ])("rejects an unverified pinned execution before dispatch", async (change) => {
   configure(entry, { ...current, ...change });
   expect(
-    await createWorkflowAutomationTools(ctx).trigger_n8n_workflow.execute!(
-      input,
-      options
-    )
+    await requireTestValue(
+      createWorkflowAutomationTools(ctx).trigger_n8n_workflow.execute
+    )(input, options)
   ).toMatchObject({ status: "blocked", error: "pinned_execution_unverified" });
   expect(mock.claim).not.toHaveBeenCalled();
 });
@@ -311,11 +317,11 @@ it.each([
 it("refuses a foreign workspace, emergency stop, and scope mismatches before networking", async () => {
   const tool = createWorkflowAutomationTools(ctx).trigger_n8n_workflow;
   mock.membership.mockResolvedValueOnce({ id: "workspace-b", role: "owner" });
-  await tool.execute!(input, options);
+  await requireTestValue(tool.execute)(input, options);
   mock.stop.mockResolvedValueOnce(true);
-  await tool.execute!(input, options);
+  await requireTestValue(tool.execute)(input, options);
   vi.stubEnv("N8N_WORKFLOW_SCOPE", "other");
-  await tool.execute!(input, options);
+  await requireTestValue(tool.execute)(input, options);
   expect(mock.fetch).not.toHaveBeenCalled();
   expect(mock.claim).not.toHaveBeenCalled();
   expect(mock.phase).toHaveBeenCalledWith({
@@ -332,7 +338,9 @@ it("rejects caller destinations, model confirmation and oversized payloads", asy
     { webhookPath: "/other" },
     { payload: { text: "x".repeat(2049) } },
   ]) {
-    expect(await tool.execute!({ ...input, ...extra }, options)).toMatchObject({
+    expect(
+      await requireTestValue(tool.execute)({ ...input, ...extra }, options)
+    ).toMatchObject({
       status: "blocked",
     });
   }
@@ -419,8 +427,9 @@ it.each([
         audience: "one_recipient",
       }
     );
-    const result = await createWorkflowAutomationTools(ctx).trigger_n8n_workflow
-      .execute!({ ...input, payload }, options);
+    const result = await requireTestValue(
+      createWorkflowAutomationTools(ctx).trigger_n8n_workflow.execute
+    )({ ...input, payload }, options);
     expect(result).toMatchObject({ status: "accepted" });
     const writes = mock.fetch.mock.calls.filter(
       ([, init]) => init.method === "POST"
@@ -470,10 +479,9 @@ it.each([
       }
     );
     expect(
-      await createWorkflowAutomationTools(ctx).trigger_n8n_workflow.execute!(
-        { ...input, payload: mailPayload },
-        options
-      )
+      await requireTestValue(
+        createWorkflowAutomationTools(ctx).trigger_n8n_workflow.execute
+      )({ ...input, payload: mailPayload }, options)
     ).toMatchObject({ error: "pinned_execution_unverified" });
     expect(mock.claim).not.toHaveBeenCalled();
   }
@@ -487,10 +495,9 @@ it("requires a provisioned independent cost record and blocks metered WhatsApp e
   ]) {
     configure({ ...entry, delivery: mail }, current, evidence);
     expect(
-      await createWorkflowAutomationTools(ctx).trigger_n8n_workflow.execute!(
-        { ...input, payload: mailPayload },
-        options
-      )
+      await requireTestValue(
+        createWorkflowAutomationTools(ctx).trigger_n8n_workflow.execute
+      )({ ...input, payload: mailPayload }, options)
     ).toMatchObject({ error: "verified_cost_coverage_required" });
   }
   const recipient = "+15550100111";
@@ -508,7 +515,9 @@ it("requires a provisioned independent cost record and blocks metered WhatsApp e
     { ...cost, channel: "whatsapp", credentialId: "meta" }
   );
   expect(
-    await createWorkflowAutomationTools(ctx).trigger_n8n_workflow.execute!(
+    await requireTestValue(
+      createWorkflowAutomationTools(ctx).trigger_n8n_workflow.execute
+    )(
       {
         ...input,
         payload: { channel: "whatsapp", recipient, message: "fixture" },
@@ -530,7 +539,9 @@ it("blocks changing a notification recipient or hidden payload fields before pro
     { ...mailPayload, bcc: "extra" },
     { ...mailPayload, channel: "notification" },
   ]) {
-    expect(await tool.execute!({ ...input, payload }, options)).toMatchObject({
+    expect(
+      await requireTestValue(tool.execute)({ ...input, payload }, options)
+    ).toMatchObject({
       error: "delivery_details_do_not_match",
     });
   }
@@ -540,7 +551,7 @@ it("blocks changing a notification recipient or hidden payload fields before pro
     credentialId: room.credentialId,
   });
   expect(
-    await tool.execute!(
+    await requireTestValue(tool.execute)(
       {
         ...input,
         payload: {
@@ -560,10 +571,13 @@ it("selects only explicit isolated authority, route manifest, registry and recei
     routeScope: "/orphansservice",
   });
   expect(
-    await tools.trigger_n8n_workflow.execute!(input, options)
+    await requireTestValue(tools.trigger_n8n_workflow.execute)(input, options)
   ).toMatchObject({ error: "workspace_access_denied" });
   expect(
-    await tools.mcp_client.execute!({ action: "discover" }, options)
+    await requireTestValue(tools.mcp_client.execute)(
+      { action: "discover" },
+      options
+    )
   ).toMatchObject({ code: "permission_denied" });
   expect(mock.phase).not.toHaveBeenCalled();
   const claims = new Map<string, unknown>();
@@ -582,7 +596,9 @@ it("selects only explicit isolated authority, route manifest, registry and recei
     verifiedCostEvidence: async () =>
       JSON.stringify([{ ...cost, routeScope: "/orphansservice" }]),
     claim: async (key, fingerprint) => {
-      if (claims.has(key)) return false;
+      if (claims.has(key)) {
+        return false;
+      }
       claims.set(key, { fingerprint, stage: "claimed" });
       return true;
     },
@@ -597,10 +613,13 @@ it("selects only explicit isolated authority, route manifest, registry and recei
     authority,
   });
   expect(
-    await tools.mcp_client.execute!({ action: "discover" }, options)
+    await requireTestValue(tools.mcp_client.execute)(
+      { action: "discover" },
+      options
+    )
   ).toEqual({ ok: true, source: "registry", servers: [] });
   expect(
-    await tools.trigger_n8n_workflow.execute!(input, options)
+    await requireTestValue(tools.trigger_n8n_workflow.execute)(input, options)
   ).toMatchObject({ error: "workflow_not_enrolled" });
   scope = "/orphansservice";
   configure(entry, {
@@ -613,7 +632,7 @@ it("selects only explicit isolated authority, route manifest, registry and recei
           ...wait,
           parameters: {
             ...wait.parameters,
-            options: { webhookSuffix: "orphansservice-" + tenantDigest },
+            options: { webhookSuffix: `orphansservice-${tenantDigest}` },
           },
         },
         regular,
@@ -621,11 +640,12 @@ it("selects only explicit isolated authority, route manifest, registry and recei
     },
   });
   expect(
-    await tools.trigger_n8n_workflow.execute!(input, options)
+    await requireTestValue(tools.trigger_n8n_workflow.execute)(input, options)
   ).toMatchObject({ status: "accepted" });
-  expect(JSON.parse(mock.fetch.mock.calls.at(-1)![1].body).routeScope).toBe(
-    scope
-  );
+  expect(
+    JSON.parse(requireTestValue(mock.fetch.mock.calls.at(-1))[1].body)
+      .routeScope
+  ).toBe(scope);
   expect(mock.creds).not.toHaveBeenCalled();
   expect(mock.claim).not.toHaveBeenCalled();
   expect(mock.phase).not.toHaveBeenCalled();
@@ -678,13 +698,15 @@ it("allows a separately verified no-charge test number only for its one approved
     { providerMode: undefined },
   ]) {
     configure({ ...entry, delivery }, snapshot, { ...grant, ...wrong });
-    expect(await action.execute!({ ...input, payload }, options)).toMatchObject(
-      { error: "verified_cost_coverage_required" }
-    );
+    expect(
+      await requireTestValue(action.execute)({ ...input, payload }, options)
+    ).toMatchObject({ error: "verified_cost_coverage_required" });
   }
   expect(mock.fetch).not.toHaveBeenCalled();
   configure({ ...entry, delivery }, snapshot, grant);
-  expect(await action.execute!({ ...input, payload }, options)).toMatchObject({
+  expect(
+    await requireTestValue(action.execute)({ ...input, payload }, options)
+  ).toMatchObject({
     status: "accepted",
   });
 });

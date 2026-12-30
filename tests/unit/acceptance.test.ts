@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import postgres from "postgres";
-import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";
 import { afterAll, beforeAll, describe, test, vi } from "vitest";
 import { requireTestMethod } from "./require-test-fixture";
 

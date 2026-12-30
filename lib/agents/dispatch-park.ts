@@ -20,7 +20,9 @@ export async function parkPendingTaskInActorScope(
   reason: string
 ): Promise<boolean> {
   const actor = storedTaskActor(metadata);
-  if (metadata.actorUserId && !actor) return false;
+  if (metadata.actorUserId && !actor) {
+    return false;
+  }
   const viewerUserId = actor?.userId ?? null;
   return withCommanderScope(
     metadata.organizationId,
@@ -28,8 +30,9 @@ export async function parkPendingTaskInActorScope(
       if (
         actor &&
         !(await taskActorCanExecute(actor.organizationId, actor.userId, tool))
-      )
+      ) {
         return false;
+      }
       const current = await getTask({
         organizationId: metadata.organizationId,
         taskId: metadata.id,
@@ -41,8 +44,9 @@ export async function parkPendingTaskInActorScope(
         current.ownerAgentId !== metadata.ownerAgentId ||
         current.status !== "pending" ||
         (current.payload as Record<string, unknown> | null)?.tool !== tool
-      )
+      ) {
         return false;
+      }
       return Boolean(
         await failPendingTask({
           organizationId: metadata.organizationId,

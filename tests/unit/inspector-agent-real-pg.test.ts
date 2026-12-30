@@ -35,7 +35,10 @@ import {
 } from "@/lib/agents/command-center";
 import { withCommanderScope } from "@/lib/agents/commander-scope";
 import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";
-import { nativeTaskUser, seedNativeTaskActors } from "../helpers/native-task-actors";
+import {
+  nativeTaskUser,
+  seedNativeTaskActors,
+} from "../helpers/native-task-actors";
 
 const ADMIN = process.env.ZOOKA_TEST_PG_ADMIN;
 const RUNTIME = process.env.ZOOKA_TEST_PG_RUNTIME;
@@ -282,13 +285,12 @@ describe.skipIf(!ready)("internal inspector agent on real PostgreSQL", () => {
     const ORG_F = "56666666-6666-4666-8666-666666666666";
     await seedNativeTaskActors(admin, [ORG_F]);
     const actorUserId = nativeTaskUser(ORG_F);
-    const asActor = <T>(work: () => Promise<T>) => withCommanderScope(ORG_F, work, actorUserId);
+    const asActor = <T>(work: () => Promise<T>) =>
+      withCommanderScope(ORG_F, work, actorUserId);
     await admin`delete from "AgentDecision" where "organizationId" = ${ORG_F}`;
     await admin`delete from "AgentTask" where "organizationId" = ${ORG_F}`;
     await admin`delete from "AgentIdentity" where "organizationId" = ${ORG_F}`;
-    const inspector = await asActor(() =>
-      ensureInspectorAgent(ORG_F)
-    );
+    const inspector = await asActor(() => ensureInspectorAgent(ORG_F));
     const inspectorId = inspector.ok ? inspector.agentId : "";
     const old = await asActor(() =>
       createTask({

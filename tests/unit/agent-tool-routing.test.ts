@@ -10,10 +10,15 @@ import {
 } from "@/lib/integrations/google-drive/token-response";
 
 const getGoogleDriveAccessToken = vi.fn(
-  async (_org: string, _runDb: unknown, _scope: string): Promise<string | null> => "google-token"
+  async (
+    _org: string,
+    _runDb: unknown,
+    _scope: string
+  ): Promise<string | null> => "google-token"
 );
 vi.mock("@/lib/integrations/google-drive/server", () => ({
-  getGoogleDriveAccessToken: (org: string, runDb: unknown, scope: string) => getGoogleDriveAccessToken(org, runDb, scope),
+  getGoogleDriveAccessToken: (org: string, runDb: unknown, scope: string) =>
+    getGoogleDriveAccessToken(org, runDb, scope),
 }));
 const buildN8nAdminOverview = vi.fn();
 vi.mock("@/lib/integrations/n8n/admin-overview", () => ({
@@ -279,34 +284,54 @@ describe("reads stay metadata-only and inside the calling workspace", () => {
     );
     expect(url.pathname).not.toContain("export");
     expect((result.files as unknown[]).length).toBe(3);
-    expect(getGoogleDriveAccessToken).toHaveBeenCalledWith("org-B", expect.any(Function), GOOGLE_DRIVE_SCOPE);
+    expect(getGoogleDriveAccessToken).toHaveBeenCalledWith(
+      "org-B",
+      expect.any(Function),
+      GOOGLE_DRIVE_SCOPE
+    );
   });
 
   it("stops every Google operation before provider I/O when its permission is missing", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-    const { createCalendarTools } = await import("@/lib/ai/tools/google-calendar");
+    const { createCalendarTools } = await import(
+      "@/lib/ai/tools/google-calendar"
+    );
     const { createGmailTools } = await import("@/lib/ai/tools/google-gmail");
-    const { createGoogleDriveTools } = await import("@/lib/ai/tools/google-drive");
+    const { createGoogleDriveTools } = await import(
+      "@/lib/ai/tools/google-drive"
+    );
     const tools = {
       ...createCalendarTools("org"),
       ...createGmailTools("org"),
       ...createGoogleDriveTools("org"),
     } as unknown as Record<string, Exec>;
     const range = { from: "2026-12-08", to: "2026-12-09" };
-    const cases: Array<[string, object, string]> = [
+    const cases: [string, object, string][] = [
       ["getGmailAccount", {}, GOOGLE_GMAIL_SCOPE],
-      ["sendGmailMessage", { to: "test@example.invalid", subject: "Test", body: "Test" }, GOOGLE_GMAIL_SEND_SCOPE],
+      [
+        "sendGmailMessage",
+        { to: "test@example.invalid", subject: "Test", body: "Test" },
+        GOOGLE_GMAIL_SEND_SCOPE,
+      ],
       ["listGoogleDriveFiles", {}, GOOGLE_DRIVE_SCOPE],
       ["searchGoogleDrive", { query: "document" }, GOOGLE_DRIVE_SCOPE],
       ["readGoogleDriveFile", { fileId: "example" }, GOOGLE_DRIVE_SCOPE],
       ["listCalendarEvents", range, GOOGLE_CALENDAR_SCOPE],
-      ["createCalendarEvent", { start: range.from, end: range.to, summary: "Test" }, GOOGLE_CALENDAR_SCOPE],
+      [
+        "createCalendarEvent",
+        { start: range.from, end: range.to, summary: "Test" },
+        GOOGLE_CALENDAR_SCOPE,
+      ],
     ];
     for (const [name, input, scope] of cases) {
       getGoogleDriveAccessToken.mockResolvedValueOnce(null);
       expect(await tools[name].execute(input, {})).toHaveProperty("error");
-      expect(getGoogleDriveAccessToken).toHaveBeenLastCalledWith("org", expect.any(Function), scope);
+      expect(getGoogleDriveAccessToken).toHaveBeenLastCalledWith(
+        "org",
+        expect.any(Function),
+        scope
+      );
     }
     expect(fetchMock).not.toHaveBeenCalled();
   });

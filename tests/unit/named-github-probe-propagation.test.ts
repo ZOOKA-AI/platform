@@ -27,7 +27,10 @@ vi.mock("@/lib/agents/commander-scope", () => ({
   ) => work(),
 }));
 vi.mock("@/lib/agents/auth", () => ({
-  resolveCaller: async () => ({ kind: "owner", userId: "aaaaaaaa-1111-4111-8111-111111111111" }),
+  resolveCaller: async () => ({
+    kind: "owner",
+    userId: "aaaaaaaa-1111-4111-8111-111111111111",
+  }),
   canManage: () => true,
   callerOrganizationId: () => "11111111-1111-4111-8111-111111111111",
   badRequest: (error: string) => Response.json({ error }, { status: 400 }),
@@ -178,9 +181,7 @@ describe("named GitHub probe task propagation", () => {
         })
       )
     ).not.toContain(state.credential);
-    const inspection = await githubRepoInspect.run(
-      context(ORG, fetchImpl)
-    );
+    const inspection = await githubRepoInspect.run(context(ORG, fetchImpl));
     expect(inspection).toMatchObject({
       ok: false,
       error: "named_secret_not_supported",

@@ -1,27 +1,43 @@
 import "server-only";
 
-import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
-
 import {
   getIntegrationTokenBundle,
   markConnectionError,
 } from "@/lib/integrations/catalog";
+import {
+  type IntegrationDbPhase,
+  inCurrentIntegrationScope,
+  integrationActor,
+} from "@/lib/integrations/db-phase";
 
 const BASE = "https://api.improvmx.com/v3";
 
 export const IMPROVMX_NOT_CONNECTED =
   "ImprovMX is not connected for this workspace. Connect it from Settings → Integrations with an ImprovMX API key.";
 
-type ImapAlias = { alias: string; forward: string };
-type ImapDomain = {
+interface ImapAlias {
+  alias: string;
+  forward: string;
+}
+interface ImapDomain {
   domain: string;
   display?: string;
   active?: boolean;
   aliases?: ImapAlias[];
-};
+}
 
-async function imapGet(workspaceId: string, path: string, runDb: IntegrationDbPhase) {
-  const bundle = await runDb(() => getIntegrationTokenBundle(workspaceId, "improvmx", integrationActor(runDb, workspaceId)?.userId ?? null));
+async function imapGet(
+  workspaceId: string,
+  path: string,
+  runDb: IntegrationDbPhase
+) {
+  const bundle = await runDb(() =>
+    getIntegrationTokenBundle(
+      workspaceId,
+      "improvmx",
+      integrationActor(runDb, workspaceId)?.userId ?? null
+    )
+  );
   const tokens = bundle?.tokens;
   const token =
     tokens && typeof tokens.accessToken === "string" ? tokens.accessToken : "";
@@ -40,7 +56,15 @@ async function imapGet(workspaceId: string, path: string, runDb: IntegrationDbPh
     });
     if (response.status === 401 || response.status === 403) {
       const message = "ImprovMX rejected the API key";
-      await runDb(() => markConnectionError(workspaceId, "improvmx", message, integrationActor(runDb, workspaceId)?.userId ?? null, bundle));
+      await runDb(() =>
+        markConnectionError(
+          workspaceId,
+          "improvmx",
+          message,
+          integrationActor(runDb, workspaceId)?.userId ?? null,
+          bundle
+        )
+      );
       return { ok: false as const, error: message };
     }
     if (!response.ok) {
@@ -61,7 +85,10 @@ async function imapGet(workspaceId: string, path: string, runDb: IntegrationDbPh
   }
 }
 
-export async function listEmailDomains(workspaceId: string, runDb: IntegrationDbPhase = inCurrentIntegrationScope) {
+export async function listEmailDomains(
+  workspaceId: string,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
+) {
   const result = await imapGet(workspaceId, "/domains/", runDb);
   if (!result.ok) {
     return result;
@@ -86,7 +113,11 @@ export async function listEmailDomains(workspaceId: string, runDb: IntegrationDb
   };
 }
 
-export async function getEmailDomain(workspaceId: string, domain: string, runDb: IntegrationDbPhase = inCurrentIntegrationScope) {
+export async function getEmailDomain(
+  workspaceId: string,
+  domain: string,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
+) {
   const clean = domain.trim().toLowerCase();
   if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(clean)) {
     return { ok: false as const, error: "That does not look like a domain." };
@@ -97,7 +128,10 @@ export async function getEmailDomain(workspaceId: string, domain: string, runDb:
   }
   const record = (result.data.domain as ImapDomain | undefined) ?? null;
   if (!record) {
-    return { ok: false as const, error: `No ImprovMX domain found for ${clean}.` };
+    return {
+      ok: false as const,
+      error: `No ImprovMX domain found for ${clean}.`,
+    };
   }
   return {
     ok: true as const,

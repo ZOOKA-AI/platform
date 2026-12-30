@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 import { initInboxUpload, putChunk } from "@/lib/integrations/tiktok/api";
 import {
   getTiktokAccess,
@@ -14,7 +14,6 @@ import {
   tiktokChunkRanges,
 } from "@/lib/integrations/tiktok/validate";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
-import { runInTenantPhase } from "@/lib/db/tenant-client";
 
 /**
  * Uploads one video into the caller's own TikTok inbox.
@@ -32,12 +31,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
-  const runDb = <T,>(work: () => Promise<T>) => runInTenantPhase(
-    { organizationId: context.organizationId, userId: context.user.id }, work,
-  );
+  const runDb = <T>(work: () => Promise<T>) =>
+    runInTenantPhase(
+      { organizationId: context.organizationId, userId: context.user.id },
+      work
+    );
   // This is a direct human upload, not a Chat tool. Free connections grant
   // reads/maintenance only; client-supplied plan or Agent flags grant nothing.
-  const entitlements = await getWorkspaceEntitlements(context.organizationId, runDb);
+  const entitlements = await getWorkspaceEntitlements(
+    context.organizationId,
+    runDb
+  );
   if (!entitlements.isPaid) {
     return NextResponse.json({ error: "paid_plan_required" }, { status: 402 });
   }
@@ -66,7 +70,11 @@ export async function POST(request: Request) {
     );
   }
 
-  const access = await getTiktokAccess(context.organizationId, context.user.id, runDb);
+  const access = await getTiktokAccess(
+    context.organizationId,
+    context.user.id,
+    runDb
+  );
   if (!access) {
     return NextResponse.json({ error: "not_connected" }, { status: 409 });
   }
@@ -84,15 +92,17 @@ export async function POST(request: Request) {
     );
   }
 
-  await runDb(() => recordUpload({
-    organizationId: context.organizationId,
-    userId: context.user.id,
-    publishId: ticket.value.publishId,
-    fileName: file.name,
-    fileSize: file.size,
-    mimeType: file.type,
-    status: "INIT",
-  }));
+  await runDb(() =>
+    recordUpload({
+      organizationId: context.organizationId,
+      userId: context.user.id,
+      publishId: ticket.value.publishId,
+      fileName: file.name,
+      fileSize: file.size,
+      mimeType: file.type,
+      status: "INIT",
+    })
+  );
 
   const bytes = Buffer.from(await file.arrayBuffer());
   const ranges = tiktokChunkRanges(file.size, plan);
@@ -105,14 +115,16 @@ export async function POST(request: Request) {
       file.size
     );
     if (!sent.ok) {
-      await runDb(() => updateUploadStatus({
-        organizationId: context.organizationId,
-        userId: context.user.id,
-        publishId: ticket.value.publishId,
-        status: "FAILED",
-        failReason: sent.error.slice(0, 200),
-        uploadedBytes: range.start,
-      }));
+      await runDb(() =>
+        updateUploadStatus({
+          organizationId: context.organizationId,
+          userId: context.user.id,
+          publishId: ticket.value.publishId,
+          status: "FAILED",
+          failReason: sent.error.slice(0, 200),
+          uploadedBytes: range.start,
+        })
+      );
       return NextResponse.json(
         {
           error: "upload_failed",
@@ -124,14 +136,16 @@ export async function POST(request: Request) {
     }
   }
 
-  await runDb(() => updateUploadStatus({
-    organizationId: context.organizationId,
-    userId: context.user.id,
-    publishId: ticket.value.publishId,
-    status: "UPLOADED",
-    failReason: null,
-    uploadedBytes: file.size,
-  }));
+  await runDb(() =>
+    updateUploadStatus({
+      organizationId: context.organizationId,
+      userId: context.user.id,
+      publishId: ticket.value.publishId,
+      status: "UPLOADED",
+      failReason: null,
+      uploadedBytes: file.size,
+    })
+  );
 
   return NextResponse.json({
     publishId: ticket.value.publishId,

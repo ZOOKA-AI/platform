@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import type { TenantRunner, TenantTx } from "@/lib/db/tenant";
 import { createOrphansWorkflowAuthority } from "@/lib/ai/tools/orphans-workflow-authority";
+import type { TenantRunner, TenantTx } from "@/lib/db/tenant";
+import { requireTestValue } from "@/tests/helpers/require-test-value";
 
 vi.mock("server-only", () => ({}));
 const org = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
@@ -45,7 +46,7 @@ beforeAll(async () => {
     [org, a, b]
   );
   vi.stubEnv("ORPHANS_WORKFLOW_ORGANIZATION_ID", org);
-}, 30000);
+}, 30_000);
 afterAll(async () => {
   vi.unstubAllEnvs();
   await db?.close();
@@ -97,16 +98,14 @@ it("uses exclusively service configuration and registers only the dedicated cata
   );
   const registry = auth(a).mcpServers;
   expect([...registry.keys()]).toEqual(["orphans_service_directory"]);
-  const catalogue = registry.get("orphans_service_directory")!;
+  const catalogue = requireTestValue(registry.get("orphans_service_directory"));
   expect(await catalogue.token(otherOrg, async (fn) => fn())).toMatchObject({
     ok: false,
   });
   expect([...catalogue.reads.keys()]).toEqual(["list_services"]);
   expect(
-    catalogue.reads
-      .get("list_services")!
-      .project({
-        services: [{ id: "ref1", kind: "health", privateRecord: "secret" }],
-      })
+    requireTestValue(catalogue.reads.get("list_services")).project({
+      services: [{ id: "ref1", kind: "health", privateRecord: "secret" }],
+    })
   ).toEqual({ services: [{ id: "ref1", kind: "health" }], truncated: false });
 });

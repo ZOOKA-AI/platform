@@ -1,12 +1,20 @@
 import "server-only";
 
-import { connectorActor, requireConnectorActor } from "@/lib/integrations/actor";
-import { getPersonalIntegrationConnection, savePersonalIntegrationConnection, replacePersonalIntegrationTokens, revokePersonalIntegrationConnection } from "@/lib/integrations/personal-store";
+import {
+  connectorActor,
+  requireConnectorActor,
+} from "@/lib/integrations/actor";
 import {
   decryptGoogleDriveTokens,
   encryptGoogleDriveTokens,
 } from "@/lib/integrations/google-drive/crypto";
 import type { OAuthProviderId } from "@/lib/integrations/oauth/config";
+import {
+  getPersonalIntegrationConnection,
+  replacePersonalIntegrationTokens,
+  revokePersonalIntegrationConnection,
+  savePersonalIntegrationConnection,
+} from "@/lib/integrations/personal-store";
 
 export interface OAuthTokenBundle {
   accessToken: string;
@@ -50,13 +58,18 @@ export async function saveOAuthConnection(params: {
   tokenExpiresAt: Date | null;
 }): Promise<boolean> {
   const key = getEncryptionKey();
-  if (!key) return false;
+  if (!key) {
+    return false;
+  }
   try {
     await savePersonalIntegrationConnection({
       actor: requireConnectorActor(params.organizationId, params.userId),
       providerId: params.provider,
       source: "oauth",
-      encryptedTokens: encryptGoogleDriveTokens(JSON.stringify(params.tokens), key),
+      encryptedTokens: encryptGoogleDriveTokens(
+        JSON.stringify(params.tokens),
+        key
+      ),
       accountId: params.accountId,
       displayName: params.accountName,
       avatarUrl: params.avatarUrl,
@@ -75,8 +88,18 @@ export async function getOAuthConnection(
   userId: string | null
 ): Promise<OAuthConnectionSummary | null> {
   try {
-    const row = await getPersonalIntegrationConnection(connectorActor(organizationId, userId), provider);
-    return row ? { provider, accountName: row.displayName, avatarUrl: row.avatarUrl, connectedAt: row.createdAt } : null;
+    const row = await getPersonalIntegrationConnection(
+      connectorActor(organizationId, userId),
+      provider
+    );
+    return row
+      ? {
+          provider,
+          accountName: row.displayName,
+          avatarUrl: row.avatarUrl,
+          connectedAt: row.createdAt,
+        }
+      : null;
   } catch {
     return null;
   }
@@ -87,7 +110,10 @@ export async function getOAuthAccessToken(
   provider: OAuthProviderId,
   userId: string | null
 ): Promise<string | null> {
-  return (await getStoredOAuthTokenBundle(organizationId, provider, userId))?.tokens.accessToken ?? null;
+  return (
+    (await getStoredOAuthTokenBundle(organizationId, provider, userId))?.tokens
+      .accessToken ?? null
+  );
 }
 
 export async function getStoredOAuthTokenBundle(
@@ -96,13 +122,27 @@ export async function getStoredOAuthTokenBundle(
   userId: string | null
 ): Promise<StoredOAuthTokenBundle | null> {
   const key = getEncryptionKey();
-  if (!key) return null;
+  if (!key) {
+    return null;
+  }
   try {
-    const row = await getPersonalIntegrationConnection(connectorActor(organizationId, userId), provider);
-    if (!row) return null;
-    const tokens = JSON.parse(decryptGoogleDriveTokens(row.encryptedTokens, key)) as OAuthTokenBundle;
+    const row = await getPersonalIntegrationConnection(
+      connectorActor(organizationId, userId),
+      provider
+    );
+    if (!row) {
+      return null;
+    }
+    const tokens = JSON.parse(
+      decryptGoogleDriveTokens(row.encryptedTokens, key)
+    ) as OAuthTokenBundle;
     return typeof tokens.accessToken === "string" && tokens.accessToken
-      ? { tokens, encryptedTokens: row.encryptedTokens, tokenExpiresAt: row.expiresAt, connectionId: row.connectionId }
+      ? {
+          tokens,
+          encryptedTokens: row.encryptedTokens,
+          tokenExpiresAt: row.expiresAt,
+          connectionId: row.connectionId,
+        }
       : null;
   } catch {
     return null;
@@ -119,14 +159,19 @@ export async function updateOAuthTokensIfUnchanged(params: {
   tokenExpiresAt: Date;
 }): Promise<boolean> {
   const key = getEncryptionKey();
-  if (!key) return false;
+  if (!key) {
+    return false;
+  }
   try {
     return await replacePersonalIntegrationTokens({
       actor: requireConnectorActor(params.organizationId, params.userId),
       providerId: params.provider,
       connectionId: params.connectionId,
       previousEncryptedTokens: params.previousEncryptedTokens,
-      encryptedTokens: encryptGoogleDriveTokens(JSON.stringify(params.tokens), key),
+      encryptedTokens: encryptGoogleDriveTokens(
+        JSON.stringify(params.tokens),
+        key
+      ),
       scopes: params.tokens.scope,
       expiresAt: params.tokenExpiresAt,
     });
@@ -141,5 +186,8 @@ export async function deleteOAuthConnection(
   provider: OAuthProviderId,
   userId: string
 ): Promise<boolean> {
-  return revokePersonalIntegrationConnection(requireConnectorActor(organizationId, userId), provider);
+  return revokePersonalIntegrationConnection(
+    requireConnectorActor(organizationId, userId),
+    provider
+  );
 }

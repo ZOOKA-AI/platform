@@ -18,15 +18,19 @@ afterEach(() => vi.unstubAllEnvs());
 
 async function expectPrivatePem(path: string) {
   if (process.platform !== "win32") {
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
     expect((await stat(path)).mode & 0o777).toBe(0o600);
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
     expect((await stat(dirname(path))).mode & 0o777).toBe(0o700);
     return;
   }
-  const { stdout } = await promisify(execFile)("powershell.exe", [
-    "-NoProfile",
-    "-NonInteractive",
-    "-Command",
-    `$ErrorActionPreference = 'Stop'
+  const { stdout } = await promisify(execFile)(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      `$ErrorActionPreference = 'Stop'
      $path = $env:ZOOKA_TEST_TLS_PEM_PATH
      $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
      $directory = [IO.DirectoryInfo]::new([IO.Path]::GetDirectoryName($path)).GetAccessControl()
@@ -37,7 +41,13 @@ async function expectPrivatePem(path: string) {
            $rules[0].AccessControlType -ne 'Allow') { throw 'Unexpected permission on CA bundle' }
      }
      Write-Output 'restricted'`,
-  ], { windowsHide: true, env: { ...process.env, ZOOKA_TEST_TLS_PEM_PATH: path } });
+    ],
+    {
+      windowsHide: true,
+      env: { ...process.env, ZOOKA_TEST_TLS_PEM_PATH: path },
+    }
+  );
+  // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
   expect(stdout.trim()).toBe("restricted");
 }
 

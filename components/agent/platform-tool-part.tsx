@@ -1,22 +1,24 @@
-"use client";
+import { keyedItems } from "@/components/ui/keyed-items";
+
+("use client");
 
 import type { UseChatHelpers } from "@ai-sdk/react";
-import { useRef, useState, type ReactNode } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { z } from "zod";
 import {
+  type PlatformToolName,
   platformToolLabels,
   structuredSummarySchema,
-  type PlatformToolName,
 } from "@/lib/ai/platform-cards";
 import type { Lang } from "@/lib/i18n";
 import type { ChatMessage } from "@/lib/types";
 
-type Part = {
+interface Part {
   state?: string;
   approval?: { id: string; approved?: boolean };
   input?: unknown;
   output?: unknown;
-};
+}
 type Approve = UseChatHelpers<ChatMessage>["addToolApprovalResponse"];
 const field = z.string().trim().min(1).max(256);
 const bookingDetails = z.object({
@@ -104,7 +106,7 @@ const sensitiveField =
 
 function Card({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <section className="min-w-0 max-w-xl space-y-2 break-words rounded-lg border bg-background p-3 text-sm">
+    <section className="bg-background max-w-xl min-w-0 space-y-2 rounded-lg border p-3 text-sm break-words">
       <h3 className="font-semibold" dir="auto">
         {title}
       </h3>
@@ -116,19 +118,21 @@ function Card({ title, children }: { title: string; children?: ReactNode }) {
 function Rows({ items }: { items: { label: string; value: string }[] }) {
   return (
     <dl className="divide-y">
-      {items.map(({ label, value }, index) => (
-        <div
-          className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-3 py-1.5"
-          key={index}
-        >
-          <dt className="text-muted-foreground">
-            <bdi>{label}</bdi>
-          </dt>
-          <dd className="whitespace-pre-wrap">
-            <bdi>{value}</bdi>
-          </dd>
-        </div>
-      ))}
+      {keyedItems(items, ({ label }) => label).map(
+        ({ item: { label, value }, key }) => (
+          <div
+            className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-3 py-1.5"
+            key={key}
+          >
+            <dt className="text-muted-foreground">
+              <bdi>{label}</bdi>
+            </dt>
+            <dd className="whitespace-pre-wrap">
+              <bdi>{value}</bdi>
+            </dd>
+          </div>
+        )
+      )}
     </dl>
   );
 }
@@ -155,7 +159,10 @@ function bookingRows(booking: z.infer<typeof bookingDetails>, lang: Lang) {
 
 export function ExpiredToolApproval({ lang }: { lang: Lang }) {
   return (
-    <p className="rounded-lg border px-3 py-2 text-sm text-muted-foreground" role="status">
+    <p
+      className="text-muted-foreground rounded-lg border px-3 py-2 text-sm"
+      role="status"
+    >
       {lang === "ar"
         ? "انتهت صلاحية طلب الموافقة. اطلب الإجراء مرة أخرى."
         : "This approval request expired. Ask for the action again."}
@@ -192,10 +199,14 @@ function ApprovalCard({
       (input.data.operation === "update" &&
         (!input.data.bookingId || !input.data.previousSlotId))
     ) {
-      return expiredStatus ?? (
-        <p role="status">
-          {ar ? "تفاصيل الحجز غير مكتملة." : "Booking details are incomplete."}
-        </p>
+      return (
+        expiredStatus ?? (
+          <p role="status">
+            {ar
+              ? "تفاصيل الحجز غير مكتملة."
+              : "Booking details are incomplete."}
+          </p>
+        )
       );
     }
     title =
@@ -207,20 +218,23 @@ function ApprovalCard({
           ? "تأكيد تعديل الحجز"
           : "Confirm booking change";
     items = bookingRows(input.data, lang);
-    if (input.data.bookingId)
+    if (input.data.bookingId) {
       items.push({
         label: ar ? "رقم الحجز" : "Booking ID",
         value: input.data.bookingId,
       });
+    }
   } else if (name === "trigger_n8n_workflow") {
     const input = workflowApproval.safeParse(part.input);
     if (!input.success) {
-      return expiredStatus ?? (
-        <p role="status">
-          {ar
-            ? "تفاصيل سير العمل غير مكتملة."
-            : "Workflow details are incomplete."}
-        </p>
+      return (
+        expiredStatus ?? (
+          <p role="status">
+            {ar
+              ? "تفاصيل سير العمل غير مكتملة."
+              : "Workflow details are incomplete."}
+          </p>
+        )
       );
     }
     title = ar ? "تأكيد إرسال طلب تشغيل سير العمل" : "Confirm workflow request";
@@ -248,7 +262,9 @@ function ApprovalCard({
     return expiredStatus;
   }
   async function decide(approved: boolean) {
-    if (!id || isReadonly || expired || submitted.current) return;
+    if (!id || isReadonly || expired || submitted.current) {
+      return;
+    }
     submitted.current = true;
     setDecision("sending");
     try {
@@ -257,7 +273,7 @@ function ApprovalCard({
       setDecision("error");
     } finally {
       submitted.current = false;
-      setDecision((current) => current === "sending" ? null : current);
+      setDecision((current) => (current === "sending" ? null : current));
     }
   }
   return (
@@ -267,7 +283,7 @@ function ApprovalCard({
       {!isReadonly && !expired && id && (
         <div className="flex flex-wrap gap-2">
           <button
-            className="rounded-md bg-primary px-3 py-1.5 text-primary-foreground disabled:opacity-50"
+            className="bg-primary text-primary-foreground rounded-md px-3 py-1.5 disabled:opacity-50"
             disabled={decision === "sending"}
             onClick={() => decide(true)}
             type="button"
@@ -314,19 +330,21 @@ function ToolResult({
           {kind === "pricing_table" ? (
             <table className="w-full text-start">
               <tbody>
-                {items.map(({ label, value }, index) => (
-                  <tr className="border-b" key={index}>
-                    <th
-                      className="py-1.5 pe-3 text-start font-medium"
-                      scope="row"
-                    >
-                      <bdi>{label}</bdi>
-                    </th>
-                    <td>
-                      <bdi>{value}</bdi>
-                    </td>
-                  </tr>
-                ))}
+                {keyedItems(items, ({ label }) => label).map(
+                  ({ item: { label, value }, key }) => (
+                    <tr className="border-b" key={key}>
+                      <th
+                        className="py-1.5 pe-3 text-start font-medium"
+                        scope="row"
+                      >
+                        <bdi>{label}</bdi>
+                      </th>
+                      <td>
+                        <bdi>{value}</bdi>
+                      </td>
+                    </tr>
+                  )
+                )}
               </tbody>
             </table>
           ) : (
@@ -435,8 +453,10 @@ function ToolResult({
             <p>{ar ? "لا توجد نتائج مطابقة." : "No matching documents."}</p>
           ) : (
             <ul className="space-y-2">
-              {parsed.data.results.slice(0, 10).map((hit, index) => (
-                <li key={index}>
+              {keyedItems(parsed.data.results.slice(0, 10), (hit) =>
+                JSON.stringify([hit.source, hit.documentId])
+              ).map(({ item: hit, key }) => (
+                <li key={key}>
                   <a
                     className="font-medium underline"
                     dir="auto"
@@ -497,12 +517,13 @@ function ToolResult({
         </Card>
       );
     }
-    if (parsed.success)
+    if (parsed.success) {
       return (
         <p>
           {ar ? "اكتملت قراءة بيانات الموصل." : "Connector read completed."}
         </p>
       );
+    }
   }
   return (
     <p role="status">
@@ -548,13 +569,13 @@ export function PlatformToolPart({
     (part.state === "approval-responded" && part.approval?.approved === false)
   ) {
     content = (
-      <p className="text-sm text-muted-foreground" role="status">
+      <p className="text-muted-foreground text-sm" role="status">
         {ar ? "تم رفض الطلب." : "Request declined."}
       </p>
     );
   } else if (part.state === "output-error") {
     content = (
-      <p className="text-sm text-muted-foreground" role="status">
+      <p className="text-muted-foreground text-sm" role="status">
         {ar ? "تعذّر إكمال هذه الخطوة." : "This step could not be completed."}
       </p>
     );
@@ -568,7 +589,7 @@ export function PlatformToolPart({
   ) {
     content = (
       <span
-        className="inline-flex rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground"
+        className="bg-muted text-muted-foreground inline-flex rounded-full px-2.5 py-1 text-xs"
         role="status"
       >
         {platformToolLabels[name][lang]}…
@@ -576,7 +597,7 @@ export function PlatformToolPart({
     );
   } else if (part.state === "approval-responded" && part.approval?.approved) {
     content = (
-      <p className="text-sm text-muted-foreground">
+      <p className="text-muted-foreground text-sm">
         {ar
           ? "تمت الموافقة. نتيجة التنفيذ لم تصل بعد."
           : "Approved. The execution result has not arrived yet."}

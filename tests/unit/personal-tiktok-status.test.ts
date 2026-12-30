@@ -51,6 +51,7 @@ beforeEach(() => {
   m.phase = null;
   m.ownsUpload.mockImplementation(
     async (org: string, user: string, publishId: string) => {
+      // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
       assert.deepEqual(m.phase, { organizationId: org, userId: user });
       return (
         org === "workspace-a" && user === "user-a" && publishId === "publish-a"
@@ -59,12 +60,15 @@ beforeEach(() => {
   );
   m.access.mockImplementation(
     async (org: string, user: string, runDb: { actor: unknown }) => {
+      // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
       assert.equal(m.phase, null);
+      // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
       assert.deepEqual(runDb.actor, { organizationId: org, userId: user });
       return { accessToken: `synthetic-personal-access-${user}` };
     }
   );
   m.status.mockImplementation(async () => {
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
     assert.equal(m.phase, null);
     return {
       ok: true,
@@ -73,6 +77,7 @@ beforeEach(() => {
   });
   m.update.mockImplementation(
     async (input: { organizationId: string; userId: string }) => {
+      // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
       assert.deepEqual(m.phase, {
         organizationId: input.organizationId,
         userId: input.userId,
@@ -81,11 +86,13 @@ beforeEach(() => {
     }
   );
   m.revoke.mockImplementation(async () => {
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
     assert.equal(m.phase, null);
     return true;
   });
   m.remove.mockImplementation(
     async (organizationId: string, userId: string) => {
+      // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
       assert.deepEqual(m.phase, { organizationId, userId });
       return true;
     }

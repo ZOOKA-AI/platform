@@ -36,7 +36,9 @@ export async function initializeDns(
   if (!token) {
     return "CONNECT_VERCEL";
   }
-  const auth = await runDb(() => getIntegrationTokens(org, "namecheap", userId));
+  const auth = await runDb(() =>
+    getIntegrationTokens(org, "namecheap", userId)
+  );
   if (!auth?.accessToken) {
     return "CONNECT_NAMECHEAP";
   }

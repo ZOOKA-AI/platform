@@ -1,8 +1,8 @@
-import { GOOGLE_GMAIL_SCOPE } from "@/lib/integrations/google-drive/token-response";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createWorkspaceConnectorTools } from "@/lib/ai/workspace-connector-tools";
 import { getConnectorSpec } from "@/lib/integrations/connectors/registry";
+import { GOOGLE_GMAIL_SCOPE } from "@/lib/integrations/google-drive/token-response";
 import {
   CONNECTOR_READ_TOOLS,
   CONNECTOR_WRITE_TOOLS,
@@ -35,7 +35,13 @@ vi.mock("@/lib/integrations/catalog", () => ({
   getIntegrationTokens: m.tokens,
   getIntegrationTokenBundle: async (...args: unknown[]) => {
     const tokens = await m.tokens(...args);
-    return tokens ? { tokens, connectionId: "synthetic-connection", encryptedTokens: "synthetic-ciphertext" } : null;
+    return tokens
+      ? {
+          tokens,
+          connectionId: "synthetic-connection",
+          encryptedTokens: "synthetic-ciphertext",
+        }
+      : null;
   },
   getIntegrationUsage: m.usage,
   recordIntegrationUsage: m.recordUsage,
@@ -107,10 +113,14 @@ describe("semantic connector tools on Free and paid plans", () => {
       isPaid: true,
       agentAccessAuthorized: true,
     });
-    expect(Object.keys(tools).sort()).toEqual(
-      [...CONNECTOR_READ_TOOLS, ...CONNECTOR_WRITE_TOOLS].sort()
+    const exposedWrites = CONNECTOR_WRITE_TOOLS.filter(
+      (name) => name !== "runN8nWorkflow"
     );
-    for (const name of CONNECTOR_WRITE_TOOLS) {
+    expect(Object.keys(tools).sort()).toEqual(
+      [...CONNECTOR_READ_TOOLS, ...exposedWrites].sort()
+    );
+    expect(tools.runN8nWorkflow).toBeUndefined();
+    for (const name of exposedWrites) {
       expect(tools[name].needsApproval).toBe(true);
     }
   });
@@ -170,7 +180,11 @@ describe("semantic connector tools on Free and paid plans", () => {
       options
     );
     expect(result).toMatchObject({ body: "نص القراءة التجريبية" });
-    expect(m.google).toHaveBeenCalledWith("workspace-a", expect.any(Function), GOOGLE_GMAIL_SCOPE);
+    expect(m.google).toHaveBeenCalledWith(
+      "workspace-a",
+      expect.any(Function),
+      GOOGLE_GMAIL_SCOPE
+    );
     expect(m.phase).toHaveBeenCalledWith(
       { organizationId: "workspace-a", userId: "user-a" },
       expect.any(Function)
@@ -196,7 +210,11 @@ describe("semantic connector tools on Free and paid plans", () => {
       options
     );
     expect(result).toHaveProperty("error");
-    expect(m.google).toHaveBeenCalledWith("workspace-b", expect.any(Function), GOOGLE_GMAIL_SCOPE);
+    expect(m.google).toHaveBeenCalledWith(
+      "workspace-b",
+      expect.any(Function),
+      GOOGLE_GMAIL_SCOPE
+    );
     expect(m.fetch).not.toHaveBeenCalled();
   });
 

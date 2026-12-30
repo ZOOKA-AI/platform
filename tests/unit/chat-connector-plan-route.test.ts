@@ -1,6 +1,6 @@
-import { GOOGLE_GMAIL_SCOPE } from "@/lib/integrations/google-drive/token-response";
 import type { ToolSet } from "ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GOOGLE_GMAIL_SCOPE } from "@/lib/integrations/google-drive/token-response";
 import {
   CONNECTOR_READ_TOOLS,
   CONNECTOR_WRITE_TOOLS,
@@ -18,6 +18,7 @@ const m = vi.hoisted(() => ({
   google: vi.fn(),
   fetch: vi.fn(),
   createTask: vi.fn(),
+  lockPrivateChat: vi.fn(),
 }));
 vi.mock("@vercel/functions", () => ({
   geolocation: () => ({}),
@@ -41,6 +42,7 @@ vi.mock("@/lib/db/tenant-client", () => ({
   ) => work(),
 }));
 vi.mock("@/lib/db/queries", () => ({
+  db: { execute: m.lockPrivateChat },
   getWorkspaceBilling: m.billing,
   lowerWorkspaceUsageReservation: vi.fn(async () => undefined),
   getMessageCountByUserId: async () => 0,
@@ -188,6 +190,7 @@ beforeEach(() => {
   m.billing.mockResolvedValue({ subscription: null, usage: { agentRuns: 0 } });
   m.quota.mockResolvedValue({ allowed: true, limit: 1000, used: 0 });
   m.chat.mockResolvedValue(null);
+  m.lockPrivateChat.mockResolvedValue([{ id: chatId }]);
   m.prior.mockResolvedValue([]);
   m.reserve.mockImplementation(async ({ event }) => ({
     allowed: true,
@@ -282,9 +285,13 @@ describe("Chat endpoint connector entitlement and admission", () => {
           limit: 1000,
         })
       );
-      m.fetch.mockResolvedValue(
-        Response.json({ emailAddress: "qa@example.invalid", messagesTotal: 1 })
-      );
+      m.fetch.mockImplementation(async () => {
+        expect(m.lockPrivateChat).toHaveBeenCalledOnce();
+        return Response.json({
+          emailAddress: "qa@example.invalid",
+          messagesTotal: 1,
+        });
+      });
       expect(
         await tools?.getGmailAccount.execute?.({}, toolOptions)
       ).toMatchObject({ ok: true, emailAddress: "qa@example.invalid" });

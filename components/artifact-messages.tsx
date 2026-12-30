@@ -93,7 +93,12 @@ function areEqual(
   prevProps: ArtifactMessagesProps,
   nextProps: ArtifactMessagesProps
 ) {
-  if (prevProps.lang !== nextProps.lang || prevProps.isReadonly !== nextProps.isReadonly) return false;
+  if (
+    prevProps.lang !== nextProps.lang ||
+    prevProps.isReadonly !== nextProps.isReadonly
+  ) {
+    return false;
+  }
   if (
     prevProps.messages.length !== nextProps.messages.length ||
     prevProps.messages.at(-1)?.id !== nextProps.messages.at(-1)?.id

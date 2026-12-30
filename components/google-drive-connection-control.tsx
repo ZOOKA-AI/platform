@@ -138,20 +138,20 @@ export function GoogleDriveConnectionControl({
         </span>
       )}
       <GoogleWorkspaceConsentNotice
+        access={isCalendar ? "full" : isGmail ? "choice" : "read"}
         ar={isArabic}
         provider={requestedProvider}
-        access={isCalendar ? "full" : isGmail ? "choice" : "read"}
       />
       <Button
         asChild
+        className="h-auto min-h-11 max-w-full text-center whitespace-normal"
         size="sm"
-        className="h-auto min-h-11 max-w-full whitespace-normal text-center"
       >
         <GoogleConnectionLink
-          data-testid="google-drive-connect"
-          returnTo={returnTo}
-          providerId={requestedProvider}
           access={isCalendar ? "full" : "read"}
+          data-testid="google-drive-connect"
+          providerId={requestedProvider}
+          returnTo={returnTo}
         >
           {isCalendar
             ? isArabic
@@ -164,11 +164,11 @@ export function GoogleDriveConnectionControl({
       </Button>
       {isGmail && (
         <GoogleConnectionLink
+          access="full"
           className="inline-flex min-h-11 items-center text-xs underline"
           data-testid="google-drive-connect-full"
           providerId="gmail"
           returnTo={returnTo}
-          access="full"
         >
           {isArabic
             ? "ربط Gmail للقراءة والإرسال"
@@ -182,27 +182,27 @@ export function GoogleDriveConnectionControl({
             : "Connect multiple Google services"}
         </summary>
         <GoogleWorkspaceConsentNotice
-          ar={isArabic}
           access={isCalendar ? "full" : "choice"}
+          ar={isArabic}
         />
         <div className="flex flex-col items-start gap-1">
           {requestedProvider !== "google_calendar" && (
             <GoogleConnectionLink
+              access="read"
               className="inline-flex min-h-11 items-center underline"
               combined
-              returnTo={returnTo}
               providerId={requestedProvider}
-              access="read"
+              returnTo={returnTo}
             >
               {isArabic ? "قراءة Gmail وDrive" : "Read Gmail and Drive"}
             </GoogleConnectionLink>
           )}
           <GoogleConnectionLink
+            access="full"
             className="inline-flex min-h-11 items-center underline"
             combined
-            returnTo={returnTo}
             providerId={requestedProvider}
-            access="full"
+            returnTo={returnTo}
           >
             {isArabic
               ? "ربط Gmail وDrive والتقويم بالصلاحيات الموضّحة"
@@ -220,7 +220,9 @@ export function GoogleDriveConnectionControl({
           }
           disabled={isDisconnecting}
           lang={lang}
-          onConfirm={() => void disconnect()}
+          onConfirm={() => {
+            disconnect();
+          }}
           title={
             isArabic ? "فصل حساب Google؟" : "Disconnect your Google account?"
           }

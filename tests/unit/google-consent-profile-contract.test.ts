@@ -4,9 +4,9 @@ import {
   googleWorkspaceProvider,
 } from "@/components/google-workspace-consent-notice";
 import {
+  type GoogleConsentProfile,
   googleWorkspaceHandoffProfile,
   requestedGoogleConsent,
-  type GoogleConsentProfile,
 } from "@/lib/integrations/google-drive/consent-profile";
 import {
   GOOGLE_CONSENT_SCOPES,
@@ -28,8 +28,12 @@ describe("Google consent contract shared by server and disclosure", () => {
     for (const [index, access] of choices.entries()) {
       it(`classifies product=${product || "(combined)"} access=${access ?? "(default)"}`, () => {
         const params = new URLSearchParams({ returnTo: "/chat/qa" });
-        if (product) params.set("product", product);
-        if (access !== null) params.set("access", access);
+        if (product) {
+          params.set("product", product);
+        }
+        if (access !== null) {
+          params.set("access", access);
+        }
         const href = `${path}?${params}`;
         const profile = expected[index];
         expect(requestedGoogleConsent(params)).toBe(profile);

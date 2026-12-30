@@ -1,9 +1,20 @@
-import { and, asc, count, eq, inArray, isNotNull, isNull, not, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  not,
+  or,
+  sql,
+} from "drizzle-orm";
 
 import { isEmergencyStopped } from "@/lib/agents/emergency";
+import { WORKSPACE_ONLY_TASKS } from "@/lib/agents/task-visibility";
 import type { db as sharedDb } from "@/lib/db/queries";
 import { agentApproval, agentTask } from "@/lib/db/schema";
-import { WORKSPACE_ONLY_TASKS } from "@/lib/agents/task-visibility";
 import { commanderActiveDb } from "@/lib/db/tenant-context";
 
 /**
@@ -96,7 +107,10 @@ export async function workspaceQueue(
               not(latestApprovalPending),
               or(
                 isNotNull(agentTask.actorUserId),
-                inArray(sql<string>`${agentTask.payload}->>'tool'`, WORKSPACE_ONLY_TASKS)
+                inArray(
+                  sql<string>`${agentTask.payload}->>'tool'`,
+                  WORKSPACE_ONLY_TASKS
+                )
               ),
               viewerUserId === undefined
                 ? undefined

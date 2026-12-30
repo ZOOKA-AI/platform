@@ -69,7 +69,9 @@ export function planFeatures(lang: "ar" | "en") {
       ar
         ? "ربط حساباتك في الخدمات المتاحة وقراءة بياناتها في المحادثة"
         : "Connect your own accounts in available services and read their data in Chat",
-      ar ? "المحادثة للقراءة فقط؛ التنفيذ بوضع الوكيل المدفوع" : "Chat is read-only; actions need paid Agent mode",
+      ar
+        ? "المحادثة للقراءة فقط؛ التنفيذ بوضع الوكيل المدفوع"
+        : "Chat is read-only; actions need paid Agent mode",
     ],
     pro: [
       ar

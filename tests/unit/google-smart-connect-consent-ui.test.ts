@@ -76,10 +76,10 @@ import {
 } from "@/lib/agent/pending-task";
 
 function payload(product: "gmail" | "google_calendar") {
-  const connectUrl =
-    `/api/integrations/google-drive/connect?returnTo=%2Fchat%2Fpending-123&product=${product === "gmail" ? "gmail" : "calendar"}`;
+  const connectUrl = `/api/integrations/google-drive/connect?returnTo=%2Fchat%2Fpending-123&product=${product === "gmail" ? "gmail" : "calendar"}`;
   return {
     canTest: true,
+    displayedOrganizationId: "ed2680d4-809f-4ac7-9295-0262ac307842",
     stored: { connected: [], needsReconnect: [] },
     plans: [
       {
@@ -182,7 +182,11 @@ describe("Google consent choices on the actual Free connector UI", () => {
       const read = button(lang === "ar" ? "قراءة فقط" : "Read only");
       expect(read).toBeDefined();
       expect(read?.variant).toBe("default");
-      const full = button(lang === "ar" ? "متابعة بالقراءة والإرسال" : "Continue with read and send access");
+      const full = button(
+        lang === "ar"
+          ? "متابعة بالقراءة والإرسال"
+          : "Continue with read and send access"
+      );
       expect(full?.variant).toBe("outline");
       read?.onClick?.({} as MouseEvent<HTMLButtonElement>);
       expect(m.assign).toHaveBeenCalledExactlyOnceWith(
@@ -203,7 +207,9 @@ describe("Google consent choices on the actual Free connector UI", () => {
       currentTarget: {},
     } as MouseEvent<HTMLButtonElement>);
     const disclosure = render();
-    expect(disclosure).toContain("view, create, edit, and delete Google Calendar events");
+    expect(disclosure).toContain(
+      "view, create, edit, and delete Google Calendar events"
+    );
     expect(disclosure).not.toContain("read Gmail messages and Drive files");
     expect(button("Read only")).toBeUndefined();
     expect(m.assign).not.toHaveBeenCalled();
@@ -221,14 +227,20 @@ describe("Google consent choices on the actual Free connector UI", () => {
   it("requests the full Google grant only after its explicitly labelled choice", () => {
     rememberLastUserMessage("pending-123", "Connect my Gmail");
     render();
-    button("Connect")?.onClick?.({ currentTarget: {} } as MouseEvent<HTMLButtonElement>);
+    button("Connect")?.onClick?.({
+      currentTarget: {},
+    } as MouseEvent<HTMLButtonElement>);
     render();
     expect(m.assign).not.toHaveBeenCalled();
-    button("Continue with read and send access")?.onClick?.({} as MouseEvent<HTMLButtonElement>);
+    button("Continue with read and send access")?.onClick?.(
+      {} as MouseEvent<HTMLButtonElement>
+    );
     expect(m.assign).toHaveBeenCalledExactlyOnceWith(
       "/api/integrations/google-drive/connect?returnTo=%2Fchat%2Fpending-123&product=gmail"
     );
-    expect(takePendingTask("pending-123", "google_drive")?.requestedProvider).toBe("gmail");
+    expect(
+      takePendingTask("pending-123", "google_drive")?.requestedProvider
+    ).toBe("gmail");
   });
 
   it.each([
@@ -238,11 +250,13 @@ describe("Google consent choices on the actual Free connector UI", () => {
     "?product=gmail#fragment",
   ])("blocks invalid or mismatched consent before navigation: %s", (suffix) => {
     const data = payload("gmail");
-    data.plans[0].connectUrl = "/api/integrations/google-drive/connect" + suffix;
+    data.plans[0].connectUrl = `/api/integrations/google-drive/connect${suffix}`;
     states[0] = data;
     rememberLastUserMessage("pending-123", "Read my Gmail");
     render();
-    button("Connect")?.onClick?.({ currentTarget: {} } as MouseEvent<HTMLButtonElement>);
+    button("Connect")?.onClick?.({
+      currentTarget: {},
+    } as MouseEvent<HTMLButtonElement>);
     expect(m.assign).not.toHaveBeenCalled();
     expect(takePendingTask("pending-123", "google_drive")).toBeNull();
     expect(render()).not.toContain('data-testid="google-workspace-disclosure"');
@@ -250,16 +264,19 @@ describe("Google consent choices on the actual Free connector UI", () => {
 
   it("keeps a configured non-Google handoff direct", () => {
     const data = payload("gmail");
-    const githubUrl = "/api/integrations/github/connect?returnTo=%2Fchat%2Fpending-123";
+    const githubUrl =
+      "/api/integrations/github/connect?returnTo=%2Fchat%2Fpending-123";
     states[0] = {
       ...data,
-      plans: [{
-        ...data.plans[0],
-        providerId: "github",
-        name: "GitHub",
-        connectUrl: githubUrl,
-        readOnlyConnectUrl: null,
-      }],
+      plans: [
+        {
+          ...data.plans[0],
+          providerId: "github",
+          name: "GitHub",
+          connectUrl: githubUrl,
+          readOnlyConnectUrl: null,
+        },
+      ],
     };
     render();
     const connect = button("Connect");
@@ -272,11 +289,13 @@ describe("Google consent choices on the actual Free connector UI", () => {
 
   it("does not navigate when the read-only button points at a full grant", () => {
     const data = payload("gmail");
-    data.plans[0].readOnlyConnectUrl = data.plans[0].connectUrl + "&access=full";
+    data.plans[0].readOnlyConnectUrl = `${data.plans[0].connectUrl}&access=full`;
     states[0] = data;
     rememberLastUserMessage("pending-123", "Read my Gmail");
     render();
-    button("Connect")?.onClick?.({ currentTarget: {} } as MouseEvent<HTMLButtonElement>);
+    button("Connect")?.onClick?.({
+      currentTarget: {},
+    } as MouseEvent<HTMLButtonElement>);
     render();
     const read = button("Read only");
     expect(read).toBeDefined();

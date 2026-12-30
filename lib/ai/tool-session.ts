@@ -2,11 +2,11 @@ import "server-only";
 
 import { SUPABASE_DATABASE_PROJECTS } from "@/lib/db/connection-policy";
 
-type WorkspaceSession = {
+interface WorkspaceSession {
   organizationId: string;
   role: string;
   session: { user: { id: string }; expires?: string };
-};
+}
 
 export function matchesToolSession(
   admitted: WorkspaceSession,
@@ -30,18 +30,23 @@ export async function hasValidSupabaseIdentity(
   userId: string
 ): Promise<boolean> {
   const authorization = request.headers.get("authorization");
-  if (authorization === null) return true;
+  if (authorization === null) {
+    return true;
+  }
   if (
     !/^Bearer [A-Za-z0-9_.-]+$/i.test(authorization) ||
     authorization.length > 8192
-  )
+  ) {
     return false;
+  }
 
   const base = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
   const publicKey =
     process.env.SUPABASE_PUBLISHABLE_KEY ??
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (!base || !publicKey) return false;
+  if (!base || !publicKey) {
+    return false;
+  }
   try {
     const url = new URL(base);
     const env = process.env.VERCEL_ENV;
@@ -58,18 +63,21 @@ export async function hasValidSupabaseIdentity(
       url.hash ||
       url.pathname !== "/" ||
       !/^[a-z0-9]+\.supabase\.co$/.test(url.hostname) ||
-      (project && url.hostname !== project + ".supabase.co")
-    )
+      (project && url.hostname !== `${project}.supabase.co`)
+    ) {
       return false;
+    }
 
     // This is the Auth endpoint used by supabase.auth.getUser(jwt).
     const result = await fetch(new URL("/auth/v1/user", url), {
       headers: { authorization, apikey: publicKey },
       redirect: "error",
       cache: "no-store",
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(5_000)]),
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(5000)]),
     });
-    if (!result.ok) return false;
+    if (!result.ok) {
+      return false;
+    }
     const user: unknown = await result.json();
     return (
       typeof user === "object" &&

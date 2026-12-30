@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
-import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import { probeIntegration } from "@/lib/integrations/connectors/probe";
 import { integrationDbPhases } from "@/lib/integrations/db-phase";
-import { requireWorkspaceRole } from "@/lib/auth/workspace";
 
 /**
  * Run the real check for one integration, on the tenant's own credential.

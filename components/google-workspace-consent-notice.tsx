@@ -61,18 +61,20 @@ function describeGrant(
       : "This connection requests permission to view, create, edit, and delete Google Calendar events across your calendars.";
   }
   if (provider === "gmail") {
-    if (access === "read")
+    if (access === "read") {
       return ar
         ? "يطلب الربط قراءة رسائل Gmail فقط."
         : "This connection requests read-only access to Gmail messages.";
+    }
     return ar
       ? "يمكنك اختيار قراءة رسائل Gmail فقط، أو قراءة الرسائل وإرسالها."
       : "Choose read-only access to Gmail messages, or permission to read and send Gmail messages.";
   }
-  if (access === "read")
+  if (access === "read") {
     return ar
       ? "يطلب هذا الربط قراءة رسائل Gmail وملفات Google Drive فقط."
       : "This connection requests read-only access to Gmail messages and Google Drive files.";
+  }
   return ar
     ? "يطلب الربط الكامل صلاحيات قراءة رسائل Gmail وملفات Drive، وإرسال رسائل Gmail، وعرض أحداث تقاويم Google وإنشائها وتعديلها وحذفها."
     : "Full access requests permission to read Gmail messages and Drive files, send Gmail messages, and view, create, edit, and delete Google Calendar events across your calendars.";

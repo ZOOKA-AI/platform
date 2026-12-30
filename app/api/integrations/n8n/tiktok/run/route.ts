@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { runInTenantTransaction } from "@/lib/db/tenant-client";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 import {
   fetchPublishStatus,
   initInboxUpload,
@@ -28,9 +28,8 @@ import {
   planTiktokChunks,
   tiktokChunkRanges,
 } from "@/lib/integrations/tiktok/validate";
-import { verifySharedSecret } from "@/lib/webhooks/security";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
-import { runInTenantPhase } from "@/lib/db/tenant-client";
+import { verifySharedSecret } from "@/lib/webhooks/security";
 
 /**
  * The drain endpoint the n8n scheduler calls.
@@ -126,7 +125,8 @@ export async function POST(request: Request) {
   }
 
   const results: JobResult[] = [];
-  const blocked: Array<{ organizationId: string; code: "paid_plan_required" }> = [];
+  const blocked: Array<{ organizationId: string; code: "paid_plan_required" }> =
+    [];
   for (const organizationId of tenants) {
     try {
       // Re-check at execution, not only enqueue: a later downgrade cannot turn
@@ -134,11 +134,14 @@ export async function POST(request: Request) {
       // happens after this tenant read transaction has committed.
       const entitlements = await getWorkspaceEntitlements(
         organizationId,
-        (work) => runInTenantPhase({ organizationId, userId: null }, work),
+        (work) => runInTenantPhase({ organizationId, userId: null }, work)
       );
       if (!entitlements.isPaid) {
         if (requested) {
-          return NextResponse.json({ error: "paid_plan_required" }, { status: 402 });
+          return NextResponse.json(
+            { error: "paid_plan_required" },
+            { status: 402 }
+          );
         }
         blocked.push({ organizationId, code: "paid_plan_required" });
         continue;

@@ -1,7 +1,7 @@
-import type { WorkerTool } from "../worker-types";
-import { redact } from "../worker-types";
 import { personalWorkerActor } from "../worker-actor";
 import { resolveWorkspaceCredential } from "../worker-credentials";
+import type { WorkerTool } from "../worker-types";
+import { redact } from "../worker-types";
 
 /**
  * Read-only inspection of Vercel projects and their recent deployments.
@@ -38,9 +38,15 @@ export const vercelDeploymentInspect: WorkerTool = {
     const { organizationId, payload, signal, fetchImpl, runDb } = context;
     const actor = personalWorkerActor(context);
     if (!actor || !runDb) {
-      return { ok: false, error: "task_actor_required", summary: "Recreate this task from your signed-in account." };
+      return {
+        ok: false,
+        error: "task_actor_required",
+        summary: "Recreate this task from your signed-in account.",
+      };
     }
-    const resolved = await runDb(() => resolveWorkspaceCredential(organizationId, "vercel", actor.userId));
+    const resolved = await runDb(() =>
+      resolveWorkspaceCredential(organizationId, "vercel", actor.userId)
+    );
     if (!resolved.ok) {
       return { ok: false, summary: resolved.detail, error: resolved.error };
     }

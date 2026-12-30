@@ -3,9 +3,9 @@ import { NextResponse } from "next/server";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { runInTenantPhase } from "@/lib/db/tenant-client";
-import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { checkMediaUrl } from "@/lib/integrations/tiktok/media";
 import { enqueueJob, listJobs } from "@/lib/integrations/tiktok/queue";
+import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 
 /**
  * Queues one video for the creator who asked for it.
@@ -23,17 +23,24 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
-  const runDb = <T,>(work: () => Promise<T>) => runInTenantPhase(
-    { organizationId: context.organizationId, userId: context.user.id }, work,
+  const runDb = <T>(work: () => Promise<T>) =>
+    runInTenantPhase(
+      { organizationId: context.organizationId, userId: context.user.id },
+      work
+    );
+  const entitlements = await getWorkspaceEntitlements(
+    context.organizationId,
+    runDb
   );
-  const entitlements = await getWorkspaceEntitlements(context.organizationId, runDb);
   if (!entitlements.isPaid) {
     return NextResponse.json({ error: "paid_plan_required" }, { status: 402 });
   }
 
-  const body = (await request.json().catch(() => null)) as
-    | { mediaUrl?: unknown; caption?: unknown; jobKey?: unknown }
-    | null;
+  const body = (await request.json().catch(() => null)) as {
+    mediaUrl?: unknown;
+    caption?: unknown;
+    jobKey?: unknown;
+  } | null;
   if (!body || typeof body.mediaUrl !== "string") {
     return NextResponse.json({ error: "mediaUrl_required" }, { status: 400 });
   }
@@ -54,13 +61,15 @@ export async function POST(request: Request) {
 
   let job: Awaited<ReturnType<typeof enqueueJob>>;
   try {
-    job = await runDb(() => enqueueJob({
-      organizationId: context.organizationId,
-      userId: context.user.id,
-      jobKey,
-      mediaUrl,
-      caption,
-    }));
+    job = await runDb(() =>
+      enqueueJob({
+        organizationId: context.organizationId,
+        userId: context.user.id,
+        jobKey,
+        mediaUrl,
+        caption,
+      })
+    );
   } catch {
     // Same refusal the n8n drain route gives. A queue that is not there (tables
     // not migrated, database unreachable) used to escape as an empty 500, which

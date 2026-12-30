@@ -14,7 +14,9 @@ const {
   isGoogleDriveConfigured: vi.fn(),
 }));
 
-vi.mock("@/lib/auth/workspace", () => ({ requireWorkspaceRole: getWorkspaceContext }));
+vi.mock("@/lib/auth/workspace", () => ({
+  requireWorkspaceRole: getWorkspaceContext,
+}));
 vi.mock("@/lib/integrations/live-status", () => ({ getLiveIntegrationStatus }));
 vi.mock("@/lib/integrations/executable", () => ({ executableProviders }));
 vi.mock("@/lib/integrations/google-drive/server", () => ({
@@ -24,7 +26,8 @@ vi.mock("@/lib/db/request-tenant", () => ({
   withRequestTenantHandler: (handler: unknown) => handler,
 }));
 vi.mock("@/lib/db/tenant-client", () => ({
-  runInTenantPhase: async (_actor: unknown, work: () => Promise<unknown>) => work(),
+  runInTenantPhase: async (_actor: unknown, work: () => Promise<unknown>) =>
+    work(),
 }));
 vi.mock("@/lib/integrations/db-phase", () => ({
   integrationDbPhases: () => (work: () => Promise<unknown>) => work(),

@@ -1,18 +1,21 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { TiktokConnectionPanel } from "@/components/tiktok-connection-panel";
-import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import { safeReturnPath } from "@/lib/agent/connector-status";
+import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import { getLang } from "@/lib/i18n";
-import { isTiktokConfigured, tiktokRedirectUri } from "@/lib/integrations/tiktok/config";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
+import {
+  isTiktokConfigured,
+  TIKTOK_SCOPES,
+  tiktokRedirectUri,
+} from "@/lib/integrations/tiktok/config";
 import {
   getTiktokConnectionView,
   isTiktokStorageKeyPresent,
   listUploads,
 } from "@/lib/integrations/tiktok/store";
-import { TIKTOK_SCOPES } from "@/lib/integrations/tiktok/config";
 import { TIKTOK_MAX_UPLOAD_BYTES } from "@/lib/integrations/tiktok/validate";
-import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 
 export const metadata: Metadata = {
@@ -22,7 +25,12 @@ export const metadata: Metadata = {
 export default async function TiktokIntegrationPage({
   searchParams,
 }: {
-  searchParams: Promise<{ connected?: string; error?: string; account?: string; returnTo?: string }>;
+  searchParams: Promise<{
+    connected?: string;
+    error?: string;
+    account?: string;
+    returnTo?: string;
+  }>;
 }) {
   const context = await requireWorkspaceRole("member");
   if (!context || context.user.type !== "regular") {
@@ -31,13 +39,21 @@ export default async function TiktokIntegrationPage({
   const params = await searchParams;
   const canUploadVideos = ["owner", "admin"].includes(context.role);
   const lang = await getLang();
-  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
-  const entitlements = await getWorkspaceEntitlements(context.organizationId, runDb);
+  const runDb = integrationDbPhases({
+    organizationId: context.organizationId,
+    userId: context.user.id,
+  });
+  const entitlements = await getWorkspaceEntitlements(
+    context.organizationId,
+    runDb
+  );
 
-  const [connection, uploads] = await runDb(() => Promise.all([
-    getTiktokConnectionView(context.organizationId, context.user.id),
-    listUploads(context.organizationId, context.user.id, 10),
-  ]));
+  const [connection, uploads] = await runDb(() =>
+    Promise.all([
+      getTiktokConnectionView(context.organizationId, context.user.id),
+      listUploads(context.organizationId, context.user.id, 10),
+    ])
+  );
   const configured = isTiktokConfigured() && isTiktokStorageKeyPresent();
 
   return (
@@ -55,20 +71,20 @@ export default async function TiktokIntegrationPage({
       </header>
 
       <TiktokConnectionPanel
-        configured={configured}
         canManage={true}
         canUploadVideos={canUploadVideos}
-        hasPaidPlan={entitlements.isPaid}
-        lang={lang}
-        redirectUri={tiktokRedirectUri()}
-        returnTo={safeReturnPath(params.returnTo ?? null)}
+        configured={configured}
         connection={connection}
-        uploads={uploads}
         flash={{
           connected: params.connected === "1" && connection.connected,
           account: connection.displayName,
           error: params.error ?? null,
         }}
+        hasPaidPlan={entitlements.isPaid}
+        lang={lang}
+        redirectUri={tiktokRedirectUri()}
+        returnTo={safeReturnPath(params.returnTo ?? null)}
+        uploads={uploads}
       />
 
       <section className="rounded-lg border border-white/10 bg-white/[0.03] p-4 text-xs leading-6 opacity-80">
@@ -80,12 +96,12 @@ export default async function TiktokIntegrationPage({
             <code dir="ltr">video.publish</code> لأن لا ميزة لدينا تنشر مباشرة.
           </li>
           <li>
-            لا يُخزَّن أي توكن بصورة نصية: التخزين مشفّر AES-256-GCM، والقراءة
-            تُفكّ في الذاكرة فقط، والتوكن لا يظهر في أي استجابة.
+            لا يُخزَّن أي توكن بصورة نصية: التخزين مشفّر AES-256-GCM، والقراءة تُفكّ
+            في الذاكرة فقط، والتوكن لا يظهر في أي استجابة.
           </li>
           <li>
-            كل ربط مرتبط بالمستخدم نفسه: زميلك في المساحة لا يرى حسابك ولا يستخدم
-            توكنك.
+            كل ربط مرتبط بالمستخدم نفسه: زميلك في المساحة لا يرى حسابك ولا
+            يستخدم توكنك.
           </li>
         </ul>
       </section>

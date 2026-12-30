@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { validateN8nCredentials } from "@/lib/integrations/n8n/server";
 import {
   deleteN8nCredentials,
@@ -8,19 +9,26 @@ import {
   saveN8nCredentials,
 } from "@/lib/integrations/n8n/store";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
-import { integrationDbPhases } from "@/lib/integrations/db-phase";
 
 export async function GET() {
   const context = await requireWorkspaceRole("member");
   if (!context || context.user.type !== "regular") {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
-  const credentials = await runDb(() => getN8nCredentials(context.organizationId, context.user.id));
-  return NextResponse.json({
-    connected: credentials !== null,
-    baseUrl: credentials?.baseUrl ?? null,
-  }, { headers: { "cache-control": "no-store" } });
+  const runDb = integrationDbPhases({
+    organizationId: context.organizationId,
+    userId: context.user.id,
+  });
+  const credentials = await runDb(() =>
+    getN8nCredentials(context.organizationId, context.user.id)
+  );
+  return NextResponse.json(
+    {
+      connected: credentials !== null,
+      baseUrl: credentials?.baseUrl ?? null,
+    },
+    { headers: { "cache-control": "no-store" } }
+  );
 }
 
 export async function POST(request: Request) {
@@ -28,8 +36,14 @@ export async function POST(request: Request) {
   if (!context || context.user.type !== "regular") {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
-  const entitlements = await getWorkspaceEntitlements(context.organizationId, runDb);
+  const runDb = integrationDbPhases({
+    organizationId: context.organizationId,
+    userId: context.user.id,
+  });
+  const entitlements = await getWorkspaceEntitlements(
+    context.organizationId,
+    runDb
+  );
   if (!entitlements.canConnectIntegrations) {
     return NextResponse.json({ error: "upgrade_required" }, { status: 402 });
   }
@@ -38,7 +52,9 @@ export async function POST(request: Request) {
     baseUrl?: unknown;
     apiKey?: unknown;
   } | null;
-  const baseUrl = normalizeN8nBaseUrl(typeof body?.baseUrl === "string" ? body.baseUrl : "");
+  const baseUrl = normalizeN8nBaseUrl(
+    typeof body?.baseUrl === "string" ? body.baseUrl : ""
+  );
   const apiKey = typeof body?.apiKey === "string" ? body.apiKey.trim() : "";
   if (!baseUrl || apiKey.length < 20) {
     return NextResponse.json({ error: "invalid_input" }, { status: 400 });
@@ -52,10 +68,16 @@ export async function POST(request: Request) {
     );
   }
 
-  const saved = await runDb(() => saveN8nCredentials(context.organizationId, {
-    baseUrl,
-    apiKey,
-  }, context.user.id));
+  const saved = await runDb(() =>
+    saveN8nCredentials(
+      context.organizationId,
+      {
+        baseUrl,
+        apiKey,
+      },
+      context.user.id
+    )
+  );
   if (!saved) {
     return NextResponse.json(
       { error: "encryption_unavailable" },
@@ -74,8 +96,13 @@ export async function DELETE() {
   if (!context || context.user.type !== "regular") {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
-  const disconnected = await runDb(() => deleteN8nCredentials(context.organizationId, context.user.id)).catch(() => false);
+  const runDb = integrationDbPhases({
+    organizationId: context.organizationId,
+    userId: context.user.id,
+  });
+  const disconnected = await runDb(() =>
+    deleteN8nCredentials(context.organizationId, context.user.id)
+  ).catch(() => false);
   if (!disconnected) {
     return NextResponse.json({ error: "disconnect_failed" }, { status: 503 });
   }

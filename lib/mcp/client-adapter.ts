@@ -10,12 +10,12 @@ import {
 } from "@/lib/integrations/ryze/api";
 import { guardedFetch } from "@/lib/studio/outbound-guard";
 
-type ReadOperation = {
+interface ReadOperation {
   toolName: string;
   arguments: z.ZodType<Record<string, unknown>>;
   project: (payload: unknown) => unknown;
-};
-export type RegisteredMcpServer = {
+}
+export interface RegisteredMcpServer {
   endpoint: string;
   token: (
     workspaceId: string,
@@ -28,7 +28,7 @@ export type RegisteredMcpServer = {
       }
   >;
   reads: ReadonlyMap<string, ReadOperation>;
-};
+}
 
 // Only reviewed server entries define destinations, credentials, native tools, input and output.
 export type McpRegistry = ReadonlyMap<string, RegisteredMcpServer>;
@@ -83,9 +83,11 @@ export const mcpInput = z.discriminatedUnion("action", [
 
 /** Bound both chunked and fixed-length responses. MCP may stream newline-delimited SSE. */
 export function limitMcpResponse(response: Response, limit: number): Response {
-  if (!response.body) return response;
+  if (!response.body) {
+    return response;
+  }
   if (Number(response.headers.get("content-length")) > limit) {
-    void response.body.cancel().catch(() => {});
+    response.body.cancel().catch(() => undefined);
     throw new Error("response_too_large");
   }
   let bytes = 0;
@@ -93,7 +95,9 @@ export function limitMcpResponse(response: Response, limit: number): Response {
     new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, controller) {
         bytes += chunk.byteLength;
-        if (bytes > limit) throw new Error("response_too_large");
+        if (bytes > limit) {
+          throw new Error("response_too_large");
+        }
         controller.enqueue(chunk);
       },
     })
@@ -123,15 +127,18 @@ export async function runRegisteredMcpRead(
     };
   }
   const server = servers.get(input.serverId);
-  if (!server) return { ok: false, code: "unknown_server" };
+  if (!server) {
+    return { ok: false, code: "unknown_server" };
+  }
   const op =
     input.action === "call" ? server.reads.get(input.operation) : undefined;
   const args =
     op && input.action === "call"
       ? op.arguments.safeParse(input.arguments ?? {})
       : undefined;
-  if (input.action === "call" && (!op || !args?.success))
+  if (input.action === "call" && (!op || !args?.success)) {
     return { ok: false, code: "operation_not_allowed" };
+  }
 
   const deadline = AbortSignal.timeout(20_000);
   const abort = signal ? AbortSignal.any([signal, deadline]) : deadline;
@@ -139,7 +146,9 @@ export async function runRegisteredMcpRead(
   let transport: StreamableHTTPClientTransport | undefined;
   try {
     const credential = await server.token(workspaceId, runDb);
-    if (!credential.ok) return credential;
+    if (!credential.ok) {
+      return credential;
+    }
     transport = new StreamableHTTPClientTransport(new URL(server.endpoint), {
       requestInit: { headers: { authorization: `Bearer ${credential.token}` } },
       reconnectionOptions: {
@@ -150,8 +159,9 @@ export async function runRegisteredMcpRead(
       },
       fetch: async (url, init) => {
         const target = url instanceof Request ? url.url : String(url);
-        if (target !== server.endpoint)
+        if (target !== server.endpoint) {
           throw new Error("unregistered_destination");
+        }
         const response = await guardedFetch(
           target,
           {
@@ -182,14 +192,17 @@ export async function runRegisteredMcpRead(
         truncated: Boolean(result.nextCursor),
       };
     }
-    if (!op || !args?.success)
+    if (!op || !args?.success) {
       return { ok: false, code: "operation_not_allowed" };
+    }
     const result = await client.callTool(
       { name: op.toolName, arguments: args.data },
       undefined,
       { signal: abort, timeout: 10_000 }
     );
-    if (result.isError) return { ok: false, code: "provider_error" };
+    if (result.isError) {
+      return { ok: false, code: "provider_error" };
+    }
     const text =
       Array.isArray(result.content) &&
       result.content.find((item) => item.type === "text")?.text;
@@ -203,8 +216,9 @@ export async function runRegisteredMcpRead(
       code: abort.aborted ? "interrupted" : "mcp_unavailable",
     };
   } finally {
-    if (transport?.sessionId)
-      await transport.terminateSession().catch(() => {});
-    await client.close().catch(() => {});
+    if (transport?.sessionId) {
+      await transport.terminateSession().catch(() => undefined);
+    }
+    await client.close().catch(() => undefined);
   }
 }

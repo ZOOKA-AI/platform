@@ -9,7 +9,6 @@ import {
   resolveCaller,
   unauthorized,
 } from "@/lib/agents/auth";
-import { withCommanderTenant } from "@/lib/agents/commander-scope";
 import { runScheduler, schedulerConfig } from "@/lib/agents/scheduler";
 import { validateJson } from "@/lib/validation/api";
 

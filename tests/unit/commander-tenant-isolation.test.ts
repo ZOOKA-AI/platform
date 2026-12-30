@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { afterAll, beforeAll, beforeEach, test, vi } from "vitest";
+import { applyTaskActorFixture } from "../helpers/task-actor-schema";
 import { schema } from "./drizzle-fixture";
 import { requireTestFixture } from "./require-test-fixture";
-import { applyTaskActorFixture } from "../helpers/task-actor-schema";
 
 /**
  * Cross-tenant isolation for the agent command center, on a real PostgreSQL
@@ -36,6 +36,7 @@ vi.mock("@/lib/saas/entitlements", () => ({
     organizationId: string,
     runDb: <Result>(work: () => Promise<Result>) => Promise<Result>
   ) => {
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
     assert.equal(organizationId, ORG_A);
     return runDb(async () => ({ isPaid: true, plan: "pro" }));
   },
@@ -86,9 +87,17 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await pg.query('insert into "Organization" (id) values ($1), ($2) on conflict do nothing', [ORG_A, ORG_B]);
-  await pg.query('insert into "User" (id) values ($1) on conflict do nothing', [USER_A]);
-  await pg.query('insert into "OrganizationMember" ("organizationId", "userId", role) values ($1, $2, \'owner\') on conflict do nothing', [ORG_A, USER_A]);
+  await pg.query(
+    'insert into "Organization" (id) values ($1), ($2) on conflict do nothing',
+    [ORG_A, ORG_B]
+  );
+  await pg.query('insert into "User" (id) values ($1) on conflict do nothing', [
+    USER_A,
+  ]);
+  await pg.query(
+    'insert into "OrganizationMember" ("organizationId", "userId", role) values ($1, $2, \'owner\') on conflict do nothing',
+    [ORG_A, USER_A]
+  );
   for (const table of [
     "AgentApproval",
     "AgentDecision",
@@ -429,13 +438,19 @@ test("approval is not reusable after the worker payload changes", async () => {
     taskId: task.id,
     tool: "browser_task_run",
   });
-  const firstApproval = (await pg.query<{ id: string }>(
-    'select id from "AgentApproval" where "taskId" = $1', [task.id]
-  )).rows[0];
+  const firstApproval = (
+    await pg.query<{ id: string }>(
+      'select id from "AgentApproval" where "taskId" = $1',
+      [task.id]
+    )
+  ).rows[0];
   assert.ok(firstApproval);
   await center.decideApproval({
-    organizationId: ORG_A, approvalId: firstApproval.id, decision: "approved",
-    decidedBy: USER_A, viewerUserId: USER_A,
+    organizationId: ORG_A,
+    approvalId: firstApproval.id,
+    decision: "approved",
+    decidedBy: USER_A,
+    viewerUserId: USER_A,
   });
   const changed = await runTask(agent, {
     taskId: task.id,
@@ -448,13 +463,24 @@ test("approval is not reusable after the worker payload changes", async () => {
 
   assert.equal(first.status, "awaiting_approval");
   assert.equal(changed.status, "rejected");
-  assert.equal(changed.error, "stored_task_mismatch", "a dispatcher cannot alter an approved stored command");
+  assert.equal(
+    changed.error,
+    "stored_task_mismatch",
+    "a dispatcher cannot alter an approved stored command"
+  );
   // Even a trusted edit of the stored command cannot reuse the previous approval.
   await pg.query('update "AgentTask" set payload = $1 where id = $2', [
-    JSON.stringify({ tool: "browser_task_run", startUrl: "https://example.com", steps: [{ action: "click", selector: "#second" }] }),
+    JSON.stringify({
+      tool: "browser_task_run",
+      startUrl: "https://example.com",
+      steps: [{ action: "click", selector: "#second" }],
+    }),
     task.id,
   ]);
-  const edited = await runTask(agent, { taskId: task.id, tool: "browser_task_run" });
+  const edited = await runTask(agent, {
+    taskId: task.id,
+    tool: "browser_task_run",
+  });
   assert.equal(edited.status, "awaiting_approval");
   const approvals = await pg.query(
     `select reason from "AgentApproval" where "taskId" = $1 order by "createdAt"`,

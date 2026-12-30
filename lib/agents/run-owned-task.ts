@@ -25,7 +25,8 @@ export async function runOwnedTask(
   taskId: string,
   userId: string | null = null
 ): Promise<
-  WorkerOutcome | { ok: false; status: "rejected"; taskId: string; error: string }
+  | WorkerOutcome
+  | { ok: false; status: "rejected"; taskId: string; error: string }
 > {
   interface Refusal {
     ok: false;
@@ -99,7 +100,9 @@ export async function runOwnedTask(
         taskId,
         tool,
         payload:
-          tool === "github_repo_probe" ? payload : toolPayloadFor(tool, payload),
+          tool === "github_repo_probe"
+            ? payload
+            : toolPayloadFor(tool, payload),
       },
     };
   });
@@ -135,11 +138,19 @@ export async function taskStatusAfterRun(
   ranNow: unknown,
   viewerUserId: string | null = null
 ): Promise<string | null> {
-  return admittedStep(organizationId, viewerUserId)(async () => {
+  return admittedStep(
+    organizationId,
+    viewerUserId
+  )(async () => {
     const outcome = (ranNow ?? {}) as { ok?: unknown; error?: unknown };
     const reason = typeof outcome.error === "string" ? outcome.error : null;
     if (outcome.ok !== true && reason && FINAL_REFUSALS.has(reason)) {
-      return settleRefusedTask({ organizationId, taskId, reason, viewerUserId });
+      return settleRefusedTask({
+        organizationId,
+        taskId,
+        reason,
+        viewerUserId,
+      });
     }
     const task = await getTask({ organizationId, taskId, viewerUserId });
     return task?.status ?? null;

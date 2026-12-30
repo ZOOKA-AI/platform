@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 
 import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { decideN8nAdminAccess } from "@/lib/integrations/n8n/admin-access";
 import { buildN8nAdminOverview } from "@/lib/integrations/n8n/admin-overview";
 

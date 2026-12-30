@@ -5,7 +5,9 @@ vi.mock("server-only", () => ({}));
 const mocks = vi.hoisted(() => ({
   getTask: vi.fn(),
   dispatchMetadata: vi.fn(),
-  scope: vi.fn((_org: string, work: () => unknown, _actor?: string | null) => work()),
+  scope: vi.fn((_org: string, work: () => unknown, _actor?: string | null) =>
+    work()
+  ),
   agentIdentityForTask: vi.fn(),
   firstAgentIdentityWithTool: vi.fn(),
   runTask: vi.fn(),
@@ -21,8 +23,7 @@ vi.mock("@/lib/agents/command-center", () => ({
 }));
 vi.mock("@/lib/agents/admission", () => ({
   admittedStep:
-    (org: string, actor?: string | null) =>
-    (work: () => Promise<unknown>) =>
+    (org: string, actor?: string | null) => (work: () => Promise<unknown>) =>
       mocks.scope(org, work, actor),
   admitWorkspaceRun: async () => true,
 }));
@@ -81,20 +82,39 @@ describe("runOwnedTask agent choice", () => {
   it("prepares in the recorded actor scope and passes separate phases to the worker", async () => {
     const actor = "aaaaaaaa-1111-4111-8111-111111111111";
     mocks.dispatchMetadata.mockResolvedValue({ actorUserId: actor });
-    mocks.getTask.mockResolvedValue({ ...task("agent-a"), payload: { tool: "connector_read" } });
+    mocks.getTask.mockResolvedValue({
+      ...task("agent-a"),
+      payload: { tool: "connector_read" },
+    });
     mocks.agentIdentityForTask.mockResolvedValue({ id: "agent-a" });
     await runOwnedTask("org-1", "t1", actor);
     expect(mocks.scope).toHaveBeenCalledTimes(1);
-    expect(mocks.scope).toHaveBeenCalledWith("org-1", expect.any(Function), actor);
-    expect(mocks.getTask).toHaveBeenCalledWith({ organizationId: "org-1", taskId: "t1", viewerUserId: actor });
-    const input = mocks.runTask.mock.calls[0][1] as { step: (perform: () => Promise<number>) => Promise<number> };
+    expect(mocks.scope).toHaveBeenCalledWith(
+      "org-1",
+      expect.any(Function),
+      actor
+    );
+    expect(mocks.getTask).toHaveBeenCalledWith({
+      organizationId: "org-1",
+      taskId: "t1",
+      viewerUserId: actor,
+    });
+    const input = mocks.runTask.mock.calls[0][1] as {
+      step: (perform: () => Promise<number>) => Promise<number>;
+    };
     await expect(input.step(async () => 1)).resolves.toBe(1);
-    expect(mocks.scope).toHaveBeenLastCalledWith("org-1", expect.any(Function), actor);
+    expect(mocks.scope).toHaveBeenLastCalledWith(
+      "org-1",
+      expect.any(Function),
+      actor
+    );
   });
 
   it("does not substitute the signed-in caller for a different recorded actor", async () => {
     mocks.dispatchMetadata.mockResolvedValue({ actorUserId: "actor-a" });
-    await expect(runOwnedTask("org-1", "t1", "actor-b")).resolves.toMatchObject({ ok: false, error: "task_not_found" });
+    await expect(runOwnedTask("org-1", "t1", "actor-b")).resolves.toMatchObject(
+      { ok: false, error: "task_not_found" }
+    );
     expect(mocks.getTask).not.toHaveBeenCalled();
     expect(mocks.runTask).not.toHaveBeenCalled();
   });

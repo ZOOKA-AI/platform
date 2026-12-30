@@ -1,8 +1,8 @@
 import { z } from "zod";
 import type { GoogleConsentProfile } from "./consent-profile";
 
-export { requestedGoogleConsent } from "./consent-profile";
 export type { GoogleConsentProfile } from "./consent-profile";
+export { requestedGoogleConsent } from "./consent-profile";
 
 export const GOOGLE_DRIVE_SCOPE =
   "https://www.googleapis.com/auth/drive.readonly";

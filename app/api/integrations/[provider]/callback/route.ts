@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { requireWorkspaceRole } from "@/lib/auth/workspace";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { isAppConnectProviderId } from "@/lib/integrations/oauth/app-connect";
 import { finishAppConnect } from "@/lib/integrations/oauth/app-connect-routes";
 import {
@@ -16,18 +17,6 @@ import {
   readOAuthState,
 } from "@/lib/integrations/oauth/state";
 import { saveOAuthConnection } from "@/lib/integrations/oauth/store";
-import { integrationDbPhases } from "@/lib/integrations/db-phase";
-import { requireWorkspaceRole } from "@/lib/auth/workspace";
-
-// The app-connect callback stores a credential, so it runs in the signed-in
-// admin's tenant transaction like every other write.
-const finishAppConnectInTenant = withRequestTenantHandler(
-  (request: Request, context: { provider: string }) =>
-    finishAppConnect(
-      request,
-      context.provider as Parameters<typeof finishAppConnect>[1]
-    )
-);
 
 interface TokenPayload {
   access_token?: string;
@@ -84,13 +73,17 @@ export async function GET(
 
   const context = await requireWorkspaceRole("member");
   if (
-    !context || context.user.type !== "regular" ||
+    !context ||
+    context.user.type !== "regular" ||
     context.organizationId !== verified.organizationId ||
     context.user.id !== verified.userId
   ) {
     return back(bounce(origin, provider, "error"), false);
   }
-  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
+  const runDb = integrationDbPhases({
+    organizationId: context.organizationId,
+    userId: context.user.id,
+  });
 
   const definition = OAUTH_PROVIDERS[provider];
   // A JSON body is right for GitHub, Vercel and X. Meta and LinkedIn are plain
@@ -163,25 +156,27 @@ export async function GET(
     // A profile lookup failure must not discard a valid token grant.
   }
 
-  const stored = await runDb(() => saveOAuthConnection({
-    organizationId: context.organizationId,
-    userId: context.user.id,
-    provider,
-    tokens: {
-      accessToken,
-      refreshToken: tokens.refresh_token,
-      tokenType: tokens.token_type,
-      scope: tokens.scope ?? definition.scopes.join(" "),
-    },
-    accountId: account.accountId,
-    accountName: account.accountName,
-    avatarUrl: account.avatarUrl,
-    scopes: tokens.scope ?? definition.scopes.join(" "),
-    tokenExpiresAt:
-      typeof tokens.expires_in === "number"
-        ? new Date(Date.now() + tokens.expires_in * 1000)
-        : null,
-  })).catch(() => false);
+  const stored = await runDb(() =>
+    saveOAuthConnection({
+      organizationId: context.organizationId,
+      userId: context.user.id,
+      provider,
+      tokens: {
+        accessToken,
+        refreshToken: tokens.refresh_token,
+        tokenType: tokens.token_type,
+        scope: tokens.scope ?? definition.scopes.join(" "),
+      },
+      accountId: account.accountId,
+      accountName: account.accountName,
+      avatarUrl: account.avatarUrl,
+      scopes: tokens.scope ?? definition.scopes.join(" "),
+      tokenExpiresAt:
+        typeof tokens.expires_in === "number"
+          ? new Date(Date.now() + tokens.expires_in * 1000)
+          : null,
+    })
+  ).catch(() => false);
   if (!stored) {
     return back(bounce(origin, provider, "storage_failed"), false);
   }

@@ -68,60 +68,74 @@ export async function heartbeat(executionId: string, organizationId: string) {
  * twice, so a person decides.
  */
 export async function reclaimExpiredLeases(
-  runInTenant: <T>(organizationId: string, fn: () => Promise<T>, userId?: string | null) => Promise<T>,
-  expired: Array<{ executionId: string; taskId: string; organizationId: string; tool?: string; actorUserId?: string | null }>,
+  runInTenant: <T>(
+    organizationId: string,
+    fn: () => Promise<T>,
+    userId?: string | null
+  ) => Promise<T>,
+  expired: Array<{
+    executionId: string;
+    taskId: string;
+    organizationId: string;
+    tool?: string;
+    actorUserId?: string | null;
+  }>,
   retrySafe: (tool: string) => boolean = () => false
 ) {
   const repaired: string[] = [];
   for (const row of expired) {
-    await runInTenant(row.organizationId, async () => {
-      const [closed] = await db
-        .update(agentExecution)
-        .set({
-          status: "timed_out",
-          finishedAt: new Date(),
-          error: "lease_expired",
-          leaseExpiresAt: null,
-        })
-        .where(
-          and(
-            eq(agentExecution.id, row.executionId),
-            eq(agentExecution.organizationId, row.organizationId),
-            eq(agentExecution.status, "running"),
-            lt(agentExecution.leaseExpiresAt, sql`clock_timestamp()`)
+    await runInTenant(
+      row.organizationId,
+      async () => {
+        const [closed] = await db
+          .update(agentExecution)
+          .set({
+            status: "timed_out",
+            finishedAt: new Date(),
+            error: "lease_expired",
+            leaseExpiresAt: null,
+          })
+          .where(
+            and(
+              eq(agentExecution.id, row.executionId),
+              eq(agentExecution.organizationId, row.organizationId),
+              eq(agentExecution.status, "running"),
+              lt(agentExecution.leaseExpiresAt, sql`clock_timestamp()`)
+            )
           )
-        )
-        .returning({ id: agentExecution.id });
-      if (!closed) {
-        return;
-      }
-      const requeue = row.tool !== undefined && retrySafe(row.tool);
-      const at = new Date().toISOString();
-      await db
-        .update(agentTask)
-        .set(
-          requeue
-            ? {
-                status: "pending",
-                ownerAgentId: null,
-                claimedAt: null,
-                evidence: sql`${`Lease expired: the worker never reported back. Requeued by recovery at ${at} (read-only tool, safe to repeat).`}`,
-              }
-            : {
-                status: "failed",
-                evidence: sql`${`Lease expired: the worker never reported back. Closed by recovery at ${at}.`}`,
-                reportedAt: new Date(),
-              }
-        )
-        .where(
-          and(
-            eq(agentTask.id, row.taskId),
-            eq(agentTask.organizationId, row.organizationId),
-            eq(agentTask.status, "in_progress")
+          .returning({ id: agentExecution.id });
+        if (!closed) {
+          return;
+        }
+        const requeue = row.tool !== undefined && retrySafe(row.tool);
+        const at = new Date().toISOString();
+        await db
+          .update(agentTask)
+          .set(
+            requeue
+              ? {
+                  status: "pending",
+                  ownerAgentId: null,
+                  claimedAt: null,
+                  evidence: sql`${`Lease expired: the worker never reported back. Requeued by recovery at ${at} (read-only tool, safe to repeat).`}`,
+                }
+              : {
+                  status: "failed",
+                  evidence: sql`${`Lease expired: the worker never reported back. Closed by recovery at ${at}.`}`,
+                  reportedAt: new Date(),
+                }
           )
-        );
-      repaired.push(row.taskId);
-    }, row.actorUserId ?? null);
+          .where(
+            and(
+              eq(agentTask.id, row.taskId),
+              eq(agentTask.organizationId, row.organizationId),
+              eq(agentTask.status, "in_progress")
+            )
+          );
+        repaired.push(row.taskId);
+      },
+      row.actorUserId ?? null
+    );
   }
   return repaired;
 }

@@ -10,19 +10,22 @@ import {
   useState,
 } from "react";
 import { deleteTrailingMessages } from "@/app/(chat)/actions";
-import { rememberLastUserMessage, supersedePendingTask } from "@/lib/agent/pending-task";
+import {
+  rememberLastUserMessage,
+  supersedePendingTask,
+} from "@/lib/agent/pending-task";
 import type { ChatMessage } from "@/lib/types";
 import { getTextFromMessage } from "@/lib/utils";
 import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
 
-export type MessageEditorProps = {
+export interface MessageEditorProps {
   chatId: string;
   message: ChatMessage;
   setMode: Dispatch<SetStateAction<"view" | "edit">>;
   setMessages: UseChatHelpers<ChatMessage>["setMessages"];
   regenerate: UseChatHelpers<ChatMessage>["regenerate"];
-};
+}
 
 export function MessageEditor({
   chatId,

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { requireTestValue } from "@/tests/helpers/require-test-value";
 
 const state = vi.hoisted(() => ({
   caller: null as null | {
@@ -32,13 +33,13 @@ vi.mock("@/lib/browser/sessions", () => state);
 vi.mock("@/lib/browser/runtime", () => ({ browserRuntime: state.runtime }));
 vi.mock("node:fs/promises", () => ({ readFile: state.readFile }));
 
-import {
-  GET as listGET,
-  POST as createPOST,
-} from "@/app/api/workspace/browser/sessions/route";
-import { GET as detailGET } from "@/app/api/workspace/browser/sessions/[id]/route";
-import { GET as frameGET } from "@/app/api/workspace/browser/sessions/[id]/frame/route";
 import { GET as evidenceGET } from "@/app/api/workspace/browser/sessions/[id]/evidence/[evidenceId]/route";
+import { GET as frameGET } from "@/app/api/workspace/browser/sessions/[id]/frame/route";
+import { GET as detailGET } from "@/app/api/workspace/browser/sessions/[id]/route";
+import {
+  POST as createPOST,
+  GET as listGET,
+} from "@/app/api/workspace/browser/sessions/route";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const A = "aaaaaaaa-1111-4111-8111-111111111111";
@@ -100,7 +101,7 @@ describe("browser route privacy before runtime and file access", () => {
   it.each(["member", "admin", "owner"])(
     "a different %s sees no sessions, events, frames or screenshot files",
     async (role) => {
-      state.caller!.role = role;
+      requireTestValue(state.caller).role = role;
       expect(await (await listGET(request())).json()).toEqual({ sessions: [] });
       expect(state.listSessions).toHaveBeenCalledWith(ORG, B, 20);
       expect(state.expireDueSessions).toHaveBeenCalledWith(ORG, B);
@@ -118,7 +119,7 @@ describe("browser route privacy before runtime and file access", () => {
   );
 
   it("the authenticated owner can read their own timeline and screenshot through owner-bound queries", async () => {
-    state.caller!.userId = A;
+    requireTestValue(state.caller).userId = A;
     const detail = await detailGET(request(), context);
     expect(detail.status).toBe(200);
     expect(state.listEvents).toHaveBeenCalledWith(ORG, SESSION, A, 100);
@@ -156,8 +157,9 @@ describe("browser route privacy before runtime and file access", () => {
       userId: A,
       role: "owner",
     };
-    for (const get of [detailGET, frameGET, evidenceGET])
+    for (const get of [detailGET, frameGET, evidenceGET]) {
       expect((await get(request(), context)).status).toBe(401);
+    }
     expect((await listGET(request())).status).toBe(401);
     expect(state.getSession).not.toHaveBeenCalled();
     expect(state.runtime).not.toHaveBeenCalled();

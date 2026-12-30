@@ -2,7 +2,11 @@ import "server-only";
 
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { ORPHANS_BRIDGE_ISSUER, ORPHANS_BASE44_APP_ID, parseBridgeBearer } from "./issuer";
+import {
+  ORPHANS_BASE44_APP_ID,
+  ORPHANS_BRIDGE_ISSUER,
+  parseBridgeBearer,
+} from "./issuer";
 
 // The Zekr same-origin bridge signs only after checking the user's live Base44
 // identity. Its proof authorizes this exact body for at most sixty seconds.
@@ -24,7 +28,7 @@ const claimsSchema = z.strictObject({
 function bridgeSecret() {
   if (process.env.VERCEL_ENV === "preview") {
     const key = process.env.ORPHANS_AGENT_PREVIEW_BRIDGE_SECRET;
-    return key !== process.env.ORPHANS_AGENT_BRIDGE_SECRET ? key : undefined;
+    return key === process.env.ORPHANS_AGENT_BRIDGE_SECRET ? undefined : key;
   }
   return process.env.ORPHANS_AGENT_BRIDGE_SECRET;
 }
@@ -35,16 +39,21 @@ export function verifyOrphansAssertion(
   secret = bridgeSecret(),
   now = Math.floor(Date.now() / 1000)
 ) {
-  if (!secret || Buffer.byteLength(secret) < 32) return null;
+  if (!secret || Buffer.byteLength(secret) < 32) {
+    return null;
+  }
   const match = parseBridgeBearer(authorization);
-  if (!match) return null;
+  if (!match) {
+    return null;
+  }
   try {
     const [, header, claims, signature] = match;
     const expected = createHmac("sha256", secret)
       .update(`${header}.${claims}`)
       .digest("base64url");
-    if (!timingSafeEqual(Buffer.from(expected), Buffer.from(signature)))
+    if (!timingSafeEqual(Buffer.from(expected), Buffer.from(signature))) {
       return null;
+    }
     headerSchema.parse(
       JSON.parse(Buffer.from(header, "base64url").toString("utf8"))
     );
@@ -57,8 +66,9 @@ export function verifyOrphansAssertion(
       identity.exp <= identity.iat ||
       identity.exp - identity.iat > 60 ||
       identity.body_sha256 !== createHash("sha256").update(body).digest("hex")
-    )
+    ) {
       return null;
+    }
     return identity.sub;
   } catch {
     return null;

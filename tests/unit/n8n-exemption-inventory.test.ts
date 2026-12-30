@@ -147,14 +147,19 @@ test("the n8n doorway rejects an unsigned GET", async () => {
 test("only the exact scoped POST carrying a bridge assertion reaches its signature verifier", async () => {
   const bearer = `Bearer a.b.${"x".repeat(43)}`;
   function probe(pathname: string, method: string, authorization = bearer) {
-    return proxy(new NextRequest(`${ORIGIN}${pathname}`, {
-      method,
-      headers: { accept: "application/json", authorization },
-    }));
+    return proxy(
+      new NextRequest(`${ORIGIN}${pathname}`, {
+        method,
+        headers: { accept: "application/json", authorization },
+      })
+    );
   }
 
   assert.ok(passes(await probe("/api/orphans-agent", "POST")));
   assert.equal((await probe("/api/orphans-agent", "GET")).status, 401);
-  assert.equal((await probe("/api/orphans-agent", "POST", "Bearer invalid")).status, 401);
+  assert.equal(
+    (await probe("/api/orphans-agent", "POST", "Bearer invalid")).status,
+    401
+  );
   assert.equal((await probe("/api/orphans-agent/other", "POST")).status, 401);
 });

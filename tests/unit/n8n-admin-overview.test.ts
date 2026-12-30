@@ -1,7 +1,7 @@
-import { connectorActorPhase } from "../support/connector-actor";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { connectorActorPhase } from "../support/connector-actor";
 
 // The outbound guard resolves every hostname before it fetches, because a DNS answer is what an
 // operator does not control. These suites use reserved .test names that cannot resolve, so the
@@ -21,10 +21,10 @@ vi.mock("@/lib/integrations/n8n/store", () => ({
 }));
 
 const store = await import("@/lib/integrations/n8n/store");
-const { buildN8nAdminOverview: overviewAsActor, classifyN8nStage } = await import(
-  "@/lib/integrations/n8n/admin-overview"
-);
-const buildN8nAdminOverview = (org: string, now?: Date) => overviewAsActor(org, now, connectorActorPhase(org));
+const { buildN8nAdminOverview: overviewAsActor, classifyN8nStage } =
+  await import("@/lib/integrations/n8n/admin-overview");
+const buildN8nAdminOverview = (org: string, now?: Date) =>
+  overviewAsActor(org, now, connectorActorPhase(org));
 const { decideN8nAdminAccess } = await import(
   "@/lib/integrations/n8n/admin-access"
 );
@@ -280,7 +280,10 @@ describe("n8n admin overview", () => {
   test("asks the store for this workspace's credential only", async () => {
     stubHappyPath();
     await buildN8nAdminOverview("org-tenant-a");
-    expect(store.getN8nCredentials).toHaveBeenCalledWith("org-tenant-a", "synthetic-user");
+    expect(store.getN8nCredentials).toHaveBeenCalledWith(
+      "org-tenant-a",
+      "synthetic-user"
+    );
   });
 });
 
@@ -311,7 +314,9 @@ describe("n8n admin surface is read-only", () => {
       "utf8"
     );
     const handlers = [
-      ...source.matchAll(/export (?:const |async function )(GET|POST|PUT|PATCH|DELETE)/g),
+      ...source.matchAll(
+        /export (?:const |async function )(GET|POST|PUT|PATCH|DELETE)/g
+      ),
     ].map((match) => match[1]);
     assert.deepEqual(handlers, ["GET"]);
   });

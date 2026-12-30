@@ -68,6 +68,7 @@ beforeEach(() => {
   m.phase = null;
   m.savedPhase = null;
   m.fetch.mockImplementation(async (url: string) => {
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
     assert.equal(m.phase, null);
     return Response.json(
       url.includes("token")

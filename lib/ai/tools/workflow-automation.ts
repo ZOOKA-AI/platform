@@ -9,8 +9,8 @@ import { adminDb, getWorkspaceForUser } from "@/lib/db/queries";
 import { webhookEvent } from "@/lib/db/schema";
 import { getWorkspaceSecretValue } from "@/lib/db/workspace-secrets";
 import {
-  integrationDbPhases,
   type IntegrationDbPhase,
+  integrationDbPhases,
 } from "@/lib/integrations/db-phase";
 import { isInScope, workflowScope } from "@/lib/integrations/n8n/scope";
 import {
@@ -19,9 +19,9 @@ import {
 } from "@/lib/integrations/n8n/store";
 import {
   limitMcpResponse,
+  type McpRegistry,
   mcpInput,
   platformMcpRegistry,
-  type McpRegistry,
   runRegisteredMcpRead,
 } from "@/lib/mcp/client-adapter";
 import { guardedFetch } from "@/lib/studio/outbound-guard";
@@ -29,22 +29,22 @@ import { claimWebhookEvent } from "@/lib/webhooks/events";
 
 import {
   approvedPayload,
+  workflowId as id,
   pinnedReceiverMatches,
   receiverSuffix,
   verifiedUnbilled,
-  workflowId as id,
-  workflowManifest,
   type WorkflowRoute,
+  workflowManifest,
 } from "./workflow-notification";
 
-type WorkflowContext = {
+interface WorkflowContext {
   organizationId: string;
   userId: string;
   chatId: string;
   routeScope?: WorkflowRoute;
   authority?: WorkflowAuthority;
-};
-export type WorkflowAuthority = {
+}
+export interface WorkflowAuthority {
   routeScope: WorkflowRoute;
   organizationId: string;
   userId: string;
@@ -57,7 +57,7 @@ export type WorkflowAuthority = {
   accept(key: string, fingerprint: string, httpStatus: number): Promise<void>;
   runDb: IntegrationDbPhase;
   mcpServers: McpRegistry;
-};
+}
 const triggerInput = z
   .object({
     workflowId: id,
@@ -116,7 +116,8 @@ function platformAuthority({
       }),
     readSecret: (name) =>
       runDb(() => getWorkspaceSecretValue(organizationId, name)),
-    n8nCredentials: () => runDb(() => getN8nCredentials(organizationId, userId)),
+    n8nCredentials: () =>
+      runDb(() => getN8nCredentials(organizationId, userId)),
     verifiedCostEvidence: async () =>
       process.env.ZOOKA_N8N_UNMETERED_DELIVERIES ?? null,
     claim: (externalId, fingerprint) =>
@@ -161,7 +162,9 @@ export function createWorkflowAutomationTools(ctx: WorkflowContext) {
       : undefined;
   async function workflows() {
     const raw = await authority?.readSecret("N8N_APPROVED_WORKFLOWS");
-    if (!raw || Buffer.byteLength(raw) > 32768) return [];
+    if (!raw || Buffer.byteLength(raw) > 32_768) {
+      return [];
+    }
     const entries = workflowManifest.parse(JSON.parse(raw));
     const scope = routeScope === "platform" ? workflowScope() : null;
     return entries.filter(
@@ -176,8 +179,9 @@ export function createWorkflowAutomationTools(ctx: WorkflowContext) {
       inputSchema: z.object({}).strict(),
       execute: async () => {
         try {
-          if (!authority || !(await authority.canUse(true)))
+          if (!authority || !(await authority.canUse(true))) {
             return { ok: false, error: "workspace_access_denied" };
+          }
           return {
             ok: true,
             source: "workspace_registry",
@@ -207,8 +211,9 @@ export function createWorkflowAutomationTools(ctx: WorkflowContext) {
           !triggerInput.safeParse(input).success ||
           !options?.toolCallId ||
           options.toolCallId.length > 256
-        )
+        ) {
           return refused(workflowId, "invalid_request");
+        }
         const callKey = digest([
           "approval",
           routeScope,
@@ -254,29 +259,35 @@ export function createWorkflowAutomationTools(ctx: WorkflowContext) {
           : deadline;
         let claimed = false;
         try {
-          if (!authority || !(await authority.canUse(true)))
+          if (!authority || !(await authority.canUse(true))) {
             return refused(workflowId, "workspace_access_denied");
+          }
           const previous = await authority.receipt(callKey);
-          if (previous) return recovered(previous);
+          if (previous) {
+            return recovered(previous);
+          }
           const matches = (await workflows()).filter(
             (entry) => entry.workflowId === workflowId
           );
           if (
             matches.length !== 1 ||
             matches[0].workflowVersion !== workflowVersion
-          )
+          ) {
             return refused(workflowId, "workflow_not_enrolled");
+          }
           const enrolled = matches[0];
-          if (!approvedPayload(enrolled, payload))
+          if (!approvedPayload(enrolled, payload)) {
             return refused(workflowId, "delivery_details_do_not_match");
+          }
           if (
             !verifiedUnbilled(
               await authority.verifiedCostEvidence(),
               organizationId,
               enrolled
             )
-          )
+          ) {
             return refused(workflowId, "verified_cost_coverage_required");
+          }
           const [creds, token] = await Promise.all([
             authority.n8nCredentials(),
             authority.readSecret("N8N_WEBHOOK_TOKEN"),
@@ -286,8 +297,9 @@ export function createWorkflowAutomationTools(ctx: WorkflowContext) {
             token.length > 2048 ||
             !creds?.apiKey ||
             creds.baseUrl !== enrolled.origin
-          )
+          ) {
             return refused(workflowId, "not_configured");
+          }
           const snapshot = await guardedFetch(
             enrolled.origin +
               "/api/v1/executions/" +
@@ -313,13 +325,17 @@ export function createWorkflowAutomationTools(ctx: WorkflowContext) {
               enrolled,
               organizationId
             )
-          )
+          ) {
             return refused(workflowId, "pinned_execution_unverified");
-          if (!(await authority.canUse(true)))
+          }
+          if (!(await authority.canUse(true))) {
             return refused(workflowId, "workspace_access_denied");
+          }
           // One forwarded call per durable approval, and one approval per one-shot, immutable execution.
           claimed = await authority.claim(callKey, fingerprint);
-          if (!claimed) return recovered(await authority.receipt(callKey));
+          if (!claimed) {
+            return recovered(await authority.receipt(callKey));
+          }
           const instanceKey = digest([
             "execution",
             routeScope,
@@ -327,8 +343,9 @@ export function createWorkflowAutomationTools(ctx: WorkflowContext) {
             enrolled.origin,
             enrolled.executionId,
           ]);
-          if (!(await authority.claim(instanceKey, fingerprint)))
+          if (!(await authority.claim(instanceKey, fingerprint))) {
             return uncertain();
+          }
           const endpoint = new URL(
             "/webhook-waiting/" +
               enrolled.executionId +
@@ -358,8 +375,10 @@ export function createWorkflowAutomationTools(ctx: WorkflowContext) {
             },
             { maxHops: 0 }
           );
-          void response.body?.cancel().catch(() => {});
-          if (!response.ok) return uncertain();
+          response.body?.cancel().catch(() => undefined);
+          if (!response.ok) {
+            return uncertain();
+          }
           await authority.accept(callKey, fingerprint, response.status);
           return {
             ok: true,
@@ -384,8 +403,9 @@ export function createWorkflowAutomationTools(ctx: WorkflowContext) {
             !authority ||
             !mcpInput.safeParse(input).success ||
             !(await authority.canUse(false))
-          )
+          ) {
             return { ok: false, code: "permission_denied" };
+          }
           return await runRegisteredMcpRead(
             organizationId,
             authority.runDb,

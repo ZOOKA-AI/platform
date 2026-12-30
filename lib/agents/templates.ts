@@ -262,7 +262,11 @@ export async function getPublicAgentTemplate(
   }
 }
 
-export async function copyAgentTemplate(token: string, organizationId: string, actorUserId?: string) {
+export async function copyAgentTemplate(
+  token: string,
+  organizationId: string,
+  actorUserId?: string
+) {
   const template = await getPublicAgentTemplate(token);
   if (!template) {
     return null;
@@ -290,8 +294,7 @@ export async function copyAgentTemplate(token: string, organizationId: string, a
       scopes: template.agent.scopes,
       allowedTools: template.agent.allowedTools,
       instructions: template.agent.instructions,
-      updateWithoutApproval:
-        DEFAULT_AGENT_PERMISSIONS.updateWithoutApproval,
+      updateWithoutApproval: DEFAULT_AGENT_PERMISSIONS.updateWithoutApproval,
       deleteWithoutApproval: DEFAULT_AGENT_PERMISSIONS.deleteWithoutApproval,
       sendMessagesWithoutApproval:
         DEFAULT_AGENT_PERMISSIONS.sendMessagesWithoutApproval,

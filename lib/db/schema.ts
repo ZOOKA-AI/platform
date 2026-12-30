@@ -1110,7 +1110,9 @@ export const agentTask = pgTable(
     // Authorization identity, distinct from the display/audit label above. Never infer it from payload.
     actorUserId: uuid("actorUserId"),
     agentUsageReservationId: uuid("agentUsageReservationId"),
-    agentUsageReleaseRequested: boolean("agentUsageReleaseRequested").notNull().default(false),
+    agentUsageReleaseRequested: boolean("agentUsageReleaseRequested")
+      .notNull()
+      .default(false),
     createdAt: timestamp("createdAt").notNull().defaultNow(),
   },
   (table) => ({

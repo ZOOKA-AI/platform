@@ -1,7 +1,13 @@
-import { inCurrentIntegrationScope, integrationDbPhases } from "@/lib/integrations/db-phase";
 import { tool } from "ai";
 import { z } from "zod";
-import { reauthorizationUrl, resolveProviderId } from "@/lib/agent/connector-status";
+import {
+  reauthorizationUrl,
+  resolveProviderId,
+} from "@/lib/agent/connector-status";
+import {
+  inCurrentIntegrationScope,
+  integrationDbPhases,
+} from "@/lib/integrations/db-phase";
 import { isGoogleDriveConfigured } from "@/lib/integrations/google-drive/server";
 import { getLiveIntegrationStatus } from "@/lib/integrations/live-status";
 import {
@@ -16,8 +22,14 @@ import { checkIntegrationReadiness } from "@/lib/integrations/readiness";
  * account and credential from zero, where to paste it, and a live proof that a
  * connection actually answers.
  */
-export function createIntegrationSetupTools(organizationId: string, userId?: string | null, options: { chatId?: string } = {}) {
-  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
+export function createIntegrationSetupTools(
+  organizationId: string,
+  userId?: string | null,
+  options: { chatId?: string } = {}
+) {
+  const runDb = userId
+    ? integrationDbPhases({ organizationId, userId })
+    : inCurrentIntegrationScope;
   const returnTo = options.chatId ? `/chat/${options.chatId}` : null;
   return {
     listIntegrationCatalog: tool({
@@ -101,7 +113,9 @@ export function createIntegrationSetupTools(organizationId: string, userId?: str
         if (!playbook) {
           return { error: `No playbook for "${providerId}".` };
         }
-        const status = await getLiveIntegrationStatus(organizationId, { runDb });
+        const status = await getLiveIntegrationStatus(organizationId, {
+          runDb,
+        });
         return {
           providerId: playbook.providerId,
           url: reauthorizationUrl(playbook.providerId, returnTo),

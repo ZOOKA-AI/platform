@@ -39,6 +39,7 @@ vi.mock("@/lib/db/tenant-client", () => ({
     actor: Omit<Phase, "open">,
     work: () => Promise<unknown>
   ) => {
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
     assert.equal(
       commanderActiveDb(),
       null,
@@ -91,6 +92,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("next/image", () => ({ default: "img" }));
 vi.mock("next/link", () => ({ default: "a" }));
+vi.mock("@/components/workspace/agent-hub", () => ({ AgentHub: "agent-hub" }));
 vi.mock("@/components/workspace-launcher", () => ({
   WorkspaceLauncher: "workspace-launcher",
 }));
@@ -131,6 +133,7 @@ async function runPhase(
 
 function authenticatedWorkspace() {
   const current = requests.getStore();
+  // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
   assert.ok(current);
   return current;
 }
@@ -147,7 +150,9 @@ async function currentPhase() {
 }
 
 async function requireScopedRead(organizationId: string) {
+  // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
   assert.equal(organizationId, authenticatedWorkspace().organizationId);
+  // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
   assert.ok(
     await currentPhase(),
     "the deferred read needs its own current actor phase"
@@ -190,7 +195,9 @@ beforeEach(() => {
   m.workspace.mockImplementation(async () => requests.getStore() ?? null);
   m.chats.mockImplementation(async ({ organizationId, userId }) => {
     const current = authenticatedWorkspace();
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
     assert.equal(organizationId, current.organizationId);
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
     assert.equal(userId, current.user.id);
     // Model RLS's silent empty result without a live tenant context. This is the
     // observed failure mode, not a forced exception that the section can swallow.
@@ -232,6 +239,7 @@ beforeEach(() => {
   });
   m.schedules.mockImplementation(async (org, _limit, viewerUserId) => {
     await requireScopedRead(org);
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
     assert.equal(viewerUserId, authenticatedWorkspace().user.id);
     return [
       {
@@ -256,6 +264,7 @@ beforeEach(() => {
   });
   m.stripe.mockImplementation(async () => {
     await setImmediate();
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
     assert.equal(
       commanderActiveDb(),
       null,
@@ -265,12 +274,14 @@ beforeEach(() => {
   });
   m.live.mockImplementation(async (org, { runDb }) => {
     const current = authenticatedWorkspace();
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
     assert.deepEqual(runDb.actor, {
       organizationId: current.organizationId,
       userId: current.user.id,
     });
     await runDb(() => requireScopedRead(org));
     await setImmediate();
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
     assert.equal(
       commanderActiveDb(),
       null,
@@ -281,7 +292,9 @@ beforeEach(() => {
   // These existing billing helpers have their own explicit organization SQL and
   // separate client; wrapping their calls cannot bind that client to ALS.
   const wallet = async (org: string) => {
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
     assert.equal(org, authenticatedWorkspace().organizationId);
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
     assert.equal(commanderActiveDb(), null);
     return { weighted_remaining: 100 };
   };

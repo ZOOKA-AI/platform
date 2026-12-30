@@ -6,7 +6,10 @@ import {
   integrationDbPhases,
 } from "@/lib/integrations/db-phase";
 import { getGoogleDriveAccessToken } from "@/lib/integrations/google-drive/server";
-import { GOOGLE_GMAIL_SCOPE, GOOGLE_GMAIL_SEND_SCOPE } from "@/lib/integrations/google-drive/token-response";
+import {
+  GOOGLE_GMAIL_SCOPE,
+  GOOGLE_GMAIL_SEND_SCOPE,
+} from "@/lib/integrations/google-drive/token-response";
 
 /**
  * Gmail tools: search, read and send. They reuse the workspace Google
@@ -113,7 +116,10 @@ async function fetchGmail(
     sending ? GOOGLE_GMAIL_SEND_SCOPE : GOOGLE_GMAIL_SCOPE
   );
   if (!accessToken) {
-    return { ok: false, error: sending ? SEND_SCOPE_MESSAGE : RECONNECT_MESSAGE };
+    return {
+      ok: false,
+      error: sending ? SEND_SCOPE_MESSAGE : RECONNECT_MESSAGE,
+    };
   }
   const response = await fetch(`https://gmail.googleapis.com/gmail/v1${path}`, {
     method: init?.method ?? "GET",

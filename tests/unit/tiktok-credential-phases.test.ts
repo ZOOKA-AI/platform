@@ -154,8 +154,13 @@ describe("TikTok access uses short caller-owned DB phases", () => {
     ]);
     const query = new PgDialect().sqlToQuery(m.where.mock.calls[0][0]);
     expect(query.params).toEqual([organizationId, userId]);
-    expect(new PgDialect().sqlToQuery(m.updateWhere.mock.calls[0][0]).params).toEqual([
-      organizationId, userId, "synthetic-open-id", m.row?.encryptedTokens,
+    expect(
+      new PgDialect().sqlToQuery(m.updateWhere.mock.calls[0][0]).params
+    ).toEqual([
+      organizationId,
+      userId,
+      "synthetic-open-id",
+      m.row?.encryptedTokens,
     ]);
   });
 
@@ -187,7 +192,9 @@ describe("TikTok access uses short caller-owned DB phases", () => {
 
   it("does not return or recreate a token when refresh loses the credential CAS", async () => {
     m.saved = false;
-    await expect(getTiktokAccess(organizationId, userId, phase)).resolves.toBeNull();
+    await expect(
+      getTiktokAccess(organizationId, userId, phase)
+    ).resolves.toBeNull();
     expect(m.updateWhere).toHaveBeenCalledOnce();
     expect(m.insert).not.toHaveBeenCalled();
   });

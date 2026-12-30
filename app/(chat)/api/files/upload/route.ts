@@ -10,8 +10,8 @@ import {
 } from "@/lib/db/knowledge-uploads";
 import { runInTenantPhase } from "@/lib/db/tenant-client";
 import {
-  detectImageType,
   decodeKnowledgeText,
+  detectImageType,
   INLINE_FALLBACK_MAX_BYTES,
   MAX_KNOWLEDGE_UPLOAD_BYTES,
   MAX_UPLOAD_BYTES,

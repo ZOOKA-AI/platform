@@ -40,8 +40,14 @@ export async function GET(request: Request) {
   if (!context || context.user.type !== "regular") {
     return NextResponse.redirect(new URL("/login", request.url));
   }
-  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
-  const entitlements = await getWorkspaceEntitlements(context.organizationId, runDb);
+  const runDb = integrationDbPhases({
+    organizationId: context.organizationId,
+    userId: context.user.id,
+  });
+  const entitlements = await getWorkspaceEntitlements(
+    context.organizationId,
+    runDb
+  );
   if (!entitlements.canConnectIntegrations) {
     return backToPage(request, { error: "upgrade_required" });
   }

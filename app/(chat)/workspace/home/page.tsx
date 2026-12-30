@@ -37,12 +37,12 @@ import {
   readWallet,
 } from "@/lib/db/token-wallets";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { getLiveIntegrationStatus } from "@/lib/integrations/live-status";
 import { listProjects } from "@/lib/projects/store";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { workspacePlans } from "@/lib/saas/plans";
 import { displayWorkspaceName } from "@/lib/workspace-name";
-import { integrationDbPhases } from "@/lib/integrations/db-phase";
 
 export const metadata: Metadata = { title: "الرئيسية" };
 
@@ -162,7 +162,10 @@ async function DashboardDetails({
   const org = context.organizationId;
   // Suspense children render after their parent has resolved. Scope the reads
   // here, rather than a transaction around the shell that has already ended.
-  const runDb = integrationDbPhases({ organizationId: org, userId: context.user.id });
+  const runDb = integrationDbPhases({
+    organizationId: org,
+    userId: context.user.id,
+  });
 
   const [agents, projects, chats, schedules, integrations, plan, wallet] =
     await Promise.all([
@@ -211,9 +214,7 @@ async function DashboardDetails({
       ),
       section(
         async () =>
-          summarizeIntegrations(
-            await getLiveIntegrationStatus(org, { runDb })
-          ),
+          summarizeIntegrations(await getLiveIntegrationStatus(org, { runDb })),
         "integrations"
       ),
       section(() => getWorkspaceEntitlements(org, runDb), "plan"),

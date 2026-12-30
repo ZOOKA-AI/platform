@@ -300,7 +300,10 @@ describe("no orphaned app pages", () => {
             (segment) => !(segment.startsWith("(") && segment.endsWith(")"))
           )
           .join("/");
-        return { file: relativePath, route: normalizeWorkspaceNavigationPath(route ? `/${route}` : "/") };
+        return {
+          file: relativePath,
+          route: normalizeWorkspaceNavigationPath(route ? `/${route}` : "/"),
+        };
       })
       .filter(
         ({ file, route }) =>

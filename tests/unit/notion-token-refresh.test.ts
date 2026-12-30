@@ -10,6 +10,7 @@ import {
   test,
   vi,
 } from "vitest";
+import { requireTestValue } from "@/tests/helpers/require-test-value";
 
 vi.mock("server-only", () => ({}));
 
@@ -52,6 +53,7 @@ vi.mock("@/lib/studio/outbound-guard", () => ({
 
 import { connectorRead } from "@/lib/agents/worker-tools/connectors";
 import { commanderActiveDb, runWithCommanderDb } from "@/lib/db/tenant-context";
+import { connectorActor } from "@/lib/integrations/actor";
 import {
   decryptTokens,
   encryptTokens,
@@ -62,15 +64,14 @@ import {
   verifyConnectorConnection,
 } from "@/lib/integrations/connectors/execute";
 import {
+  bindIntegrationActor,
+  inCurrentIntegrationScope,
+} from "@/lib/integrations/db-phase";
+import {
   notionOAuthMetadata,
   readWithNotionRefresh,
 } from "@/lib/integrations/notion/token-refresh";
 import { checkIntegrationReadiness } from "@/lib/integrations/readiness";
-import { connectorActor } from "@/lib/integrations/actor";
-import {
-  bindIntegrationActor,
-  inCurrentIntegrationScope,
-} from "@/lib/integrations/db-phase";
 
 // Grants are personal since #539: one row per (workspace, person, provider).
 const workspace = "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b";
@@ -79,7 +80,10 @@ const person = "4b4d4942-a3c8-4552-8506-40ea62c11164";
 const connectionScope = { workspaceId: workspace, userId: person };
 /** The server-resolved identity a signed-in request or a stored task carries. */
 const personPhase = (ws = workspace) =>
-  bindIntegrationActor(connectorActor(ws, person)!, inCurrentIntegrationScope);
+  bindIntegrationActor(
+    requireTestValue(connectorActor(ws, person)),
+    inCurrentIntegrationScope
+  );
 const workerScope = { workspaceId: workspace };
 const original: IntegrationTokens = {
   accessToken: "fixture-access-a",
@@ -197,7 +201,12 @@ test("rotates both tokens after one 401 and leaves other workspaces, people and 
   await seed(original);
   await seed({ accessToken: "other-workspace" }, workspaceB);
   await seed({ accessToken: "other-provider" }, workspace, "shopify");
-  await seed({ ...original, accessToken: "other-person" }, workspace, "notion", otherPerson);
+  await seed(
+    { ...original, accessToken: "other-person" },
+    workspace,
+    "notion",
+    otherPerson
+  );
   guardedFetch.mockResolvedValueOnce(Response.json(rotated));
   const send = sendOnceExpired();
   expect(await readWithNotionRefresh(connectionScope, original, send)).toEqual({
@@ -293,7 +302,7 @@ test("deduplicates parallel renewal and reuses a grant already rotated by anothe
 });
 
 test("marks only a definitive invalid refresh grant as expired and stops repeat use", async () => {
-  const otherPerson = "9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
+  const _otherPerson = "9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
   await seed(original);
   await expect(
     checkIntegrationReadiness(workspace, "notion", personPhase())
@@ -556,7 +565,11 @@ test("connection lookup failure is a structured result with no provider call", a
     })
   ).resolves.toMatchObject(expected);
   await expect(
-    verifyConnectorConnection({ ...connectionScope, providerId: "notion", runDb: personPhase() })
+    verifyConnectorConnection({
+      ...connectionScope,
+      providerId: "notion",
+      runDb: personPhase(),
+    })
   ).resolves.toMatchObject(expected);
   expect(guardedFetch).not.toHaveBeenCalled();
   expect(fetchReads).not.toHaveBeenCalled();

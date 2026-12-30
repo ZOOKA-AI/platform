@@ -448,7 +448,7 @@ describe("personal providers with actual SQL and encrypted storage", () => {
       {
         accessToken: "synthetic-send",
         refreshToken: "synthetic-refresh",
-        expiresAt: Date.now() + 600000,
+        expiresAt: Date.now() + 600_000,
         scope: GOOGLE_GMAIL_SEND_SCOPE,
       },
       alice.userId
@@ -468,7 +468,7 @@ describe("personal providers with actual SQL and encrypted storage", () => {
         accessToken: "synthetic-old",
         refreshToken: "synthetic-refresh",
         expiresAt: 0,
-        scope: GOOGLE_DRIVE_SCOPE + " " + GOOGLE_GMAIL_SCOPE,
+        scope: `${GOOGLE_DRIVE_SCOPE} ${GOOGLE_GMAIL_SCOPE}`,
       },
       alice.userId
     );
@@ -487,7 +487,7 @@ describe("personal providers with actual SQL and encrypted storage", () => {
       response({
         access_token: "synthetic-broad",
         expires_in: 3600,
-        scope: GOOGLE_GMAIL_SCOPE + " " + GOOGLE_GMAIL_SEND_SCOPE,
+        scope: `${GOOGLE_GMAIL_SCOPE} ${GOOGLE_GMAIL_SEND_SCOPE}`,
       })
     );
     expect(

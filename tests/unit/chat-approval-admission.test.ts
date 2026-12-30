@@ -191,8 +191,11 @@ async function runSdk(messages: UIMessage[]) {
       errors.push(error);
     },
   });
+  // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
   expect(await result.text).toBe("fixture answer");
+  // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
   expect(errors).toEqual([]);
+  // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
   expect(model.doStreamCalls).toHaveLength(1);
   return { execute, modelMessages };
 }
@@ -240,12 +243,14 @@ it.each([true, false])(
       output: { ok: true },
     };
     const oldRow = {
-      ...assistant([{
-        ...earlier,
-        toolCallId: "old-approved-call",
-        state: "approval-responded",
-        approval: { id: "old-approved-id", approved: true },
-      }]),
+      ...assistant([
+        {
+          ...earlier,
+          toolCallId: "old-approved-call",
+          state: "approval-responded",
+          approval: { id: "old-approved-id", approved: true },
+        },
+      ]),
       id: "older-assistant",
     };
     const row = assistant([
@@ -258,7 +263,9 @@ it.each([true, false])(
     ]);
     const original = structuredClone(row);
     const plan = planChatApproval([oldRow, row], { ...decision, approved });
-    if (plan.state !== "ready") throw new Error("missing decision");
+    if (plan.state !== "ready") {
+      throw new Error("missing decision");
+    }
     const currentParts = row.parts.map((p, i) =>
       i === plan.index ? plan.resume : p
     );
@@ -281,7 +288,9 @@ it.each([true, false])(
       ],
     });
     expect(execute).toHaveBeenCalledTimes(approved ? 1 : 0);
-    if (approved) expect(execute.mock.calls[0][0]).toEqual(requested.input);
+    if (approved) {
+      expect(execute.mock.calls[0][0]).toEqual(requested.input);
+    }
     expect(
       planChatApproval([oldRow, row], {
         ...decision,

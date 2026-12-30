@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import type { Lang } from "@/lib/i18n";
 import { MAX_KNOWLEDGE_UPLOAD_BYTES } from "@/lib/uploads";
@@ -24,12 +24,13 @@ export function KnowledgeFileUpload({ lang }: { lang: Lang }) {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const before = cursors.at(-1);
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Revision refreshes the page after a write.
   useEffect(() => {
     const request = new AbortController();
     setListError(false);
     setNextCursor(null);
     setUploads(null);
-    void (async () => {
+    async function loadPage() {
       try {
         const response = await fetch(
           before
@@ -41,23 +42,30 @@ export function KnowledgeFileUpload({ lang }: { lang: Lang }) {
             signal: request.signal,
           }
         );
-        if (!response.ok) throw new Error();
+        if (!response.ok) {
+          throw new Error("Knowledge request failed");
+        }
         const page = knowledgeList.parse(await response.json());
         if (!request.signal.aborted) {
           setUploads(page.uploads);
           setNextCursor(page.nextCursor);
         }
       } catch {
-        if (!request.signal.aborted) setListError(true);
+        if (!request.signal.aborted) {
+          setListError(true);
+        }
       }
-    })();
+    }
+    loadPage();
     return () => request.abort();
   }, [revision, before]);
   const sending = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!file || sending.current) return;
+    if (!file || sending.current) {
+      return;
+    }
     if (
       !/\.(?:md|txt)$/i.test(file.name) ||
       !file.size ||
@@ -86,15 +94,21 @@ export function KnowledgeFileUpload({ lang }: { lang: Lang }) {
         );
         return;
       }
-      if (!response.ok) throw new Error();
+      if (!response.ok) {
+        throw new Error("Knowledge request failed");
+      }
       const result = await response.json();
-      if (!z.uuid().safeParse(result?.documentId).success) throw new Error();
+      if (!z.uuid().safeParse(result?.documentId).success) {
+        throw new Error("Knowledge request failed");
+      }
       setMessage(
         ar
           ? `تمت إضافة «${file.name}» إلى معرفة مساحة العمل.`
           : `Added “${file.name}” to workspace knowledge.`
       );
-      if (input.current) input.current.value = "";
+      if (input.current) {
+        input.current.value = "";
+      }
       setFile(null);
       setCursors([]);
       setRevision((value) => value + 1);
@@ -110,7 +124,9 @@ export function KnowledgeFileUpload({ lang }: { lang: Lang }) {
     }
   }
   async function deleteFile(id: string) {
-    if (sending.current || id !== pendingDelete) return;
+    if (sending.current || id !== pendingDelete) {
+      return;
+    }
     sending.current = true;
     setBusy(true);
     setMessage("");
@@ -119,7 +135,9 @@ export function KnowledgeFileUpload({ lang }: { lang: Lang }) {
         method: "DELETE",
         credentials: "same-origin",
       });
-      if (response.status !== 204) throw new Error();
+      if (response.status !== 204) {
+        throw new Error("Knowledge request failed");
+      }
       setMessage(ar ? "حُذف ملف المعرفة." : "Knowledge file deleted.");
       setPendingDelete(null);
       setCursors([]);
@@ -143,7 +161,7 @@ export function KnowledgeFileUpload({ lang }: { lang: Lang }) {
             ? "أضِف ملفًا إلى معرفة مساحة العمل"
             : "Upload a workspace knowledge file"}
         </label>
-        <p className="text-sm text-muted-foreground" id="knowledge-upload-hint">
+        <p className="text-muted-foreground text-sm" id="knowledge-upload-hint">
           {ar
             ? "ملف نصي أو Markdown بترميز UTF-8، حتى 64 كيلوبايت."
             : "UTF-8 text or Markdown, up to 64 KiB."}
@@ -152,7 +170,7 @@ export function KnowledgeFileUpload({ lang }: { lang: Lang }) {
           <input
             accept=".txt,.md"
             aria-describedby="knowledge-upload-hint"
-            className="min-w-0 max-w-full text-sm"
+            className="max-w-full min-w-0 text-sm"
             disabled={busy}
             id="knowledge-file"
             onChange={(event) => {
@@ -239,7 +257,7 @@ export function KnowledgeFileUpload({ lang }: { lang: Lang }) {
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-muted-foreground text-sm">
             {ar
               ? "لم ترفع ملفات معرفة بعد."
               : "You have no uploaded knowledge files yet."}

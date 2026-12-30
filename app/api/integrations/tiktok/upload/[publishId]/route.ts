@@ -24,11 +24,22 @@ export async function GET(
   if (!/^[A-Za-z0-9._-]{4,128}$/.test(publishId)) {
     return NextResponse.json({ error: "invalid_publish_id" }, { status: 400 });
   }
-  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
-  if (!(await runDb(() => hasTiktokUpload(context.organizationId, context.user.id, publishId)))) {
+  const runDb = integrationDbPhases({
+    organizationId: context.organizationId,
+    userId: context.user.id,
+  });
+  if (
+    !(await runDb(() =>
+      hasTiktokUpload(context.organizationId, context.user.id, publishId)
+    ))
+  ) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
-  const access = await getTiktokAccess(context.organizationId, context.user.id, runDb);
+  const access = await getTiktokAccess(
+    context.organizationId,
+    context.user.id,
+    runDb
+  );
   if (!access) {
     return NextResponse.json({ error: "not_connected" }, { status: 409 });
   }
@@ -39,13 +50,18 @@ export async function GET(
       { status: 502 }
     );
   }
-  await runDb(() => updateUploadStatus({
-    organizationId: context.organizationId,
-    userId: context.user.id,
-    publishId,
-    status: status.value.status,
-    failReason: status.value.failReason?.slice(0, 200) ?? null,
-    uploadedBytes: status.value.uploadedBytes,
-  }));
-  return NextResponse.json({ publishId, ...status.value }, { headers: { "cache-control": "no-store" } });
+  await runDb(() =>
+    updateUploadStatus({
+      organizationId: context.organizationId,
+      userId: context.user.id,
+      publishId,
+      status: status.value.status,
+      failReason: status.value.failReason?.slice(0, 200) ?? null,
+      uploadedBytes: status.value.uploadedBytes,
+    })
+  );
+  return NextResponse.json(
+    { publishId, ...status.value },
+    { headers: { "cache-control": "no-store" } }
+  );
 }

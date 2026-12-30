@@ -1,11 +1,18 @@
 import "server-only";
 
-import { connectorActor, requireConnectorActor } from "@/lib/integrations/actor";
-import { getPersonalIntegrationConnection, savePersonalIntegrationConnection, revokePersonalIntegrationConnection } from "@/lib/integrations/personal-store";
+import {
+  connectorActor,
+  requireConnectorActor,
+} from "@/lib/integrations/actor";
 import {
   decryptGoogleDriveTokens,
   encryptGoogleDriveTokens,
 } from "@/lib/integrations/google-drive/crypto";
+import {
+  getPersonalIntegrationConnection,
+  revokePersonalIntegrationConnection,
+  savePersonalIntegrationConnection,
+} from "@/lib/integrations/personal-store";
 
 export interface N8nCredentials {
   baseUrl: string;
@@ -44,12 +51,18 @@ export async function saveN8nCredentials(
   userId: string
 ): Promise<boolean> {
   const key = getEncryptionKey();
-  if (!key) return false;
+  if (!key) {
+    return false;
+  }
   try {
     await savePersonalIntegrationConnection({
       actor: requireConnectorActor(organizationId, userId),
-      providerId: "n8n", source: "n8n",
-      encryptedTokens: encryptGoogleDriveTokens(JSON.stringify(credentials), key),
+      providerId: "n8n",
+      source: "n8n",
+      encryptedTokens: encryptGoogleDriveTokens(
+        JSON.stringify(credentials),
+        key
+      ),
       displayName: credentials.baseUrl,
     });
     return true;
@@ -63,19 +76,33 @@ export async function getN8nCredentials(
   userId: string | null
 ): Promise<N8nCredentials | null> {
   const key = getEncryptionKey();
-  if (!key) return null;
+  if (!key) {
+    return null;
+  }
   try {
-    const row = await getPersonalIntegrationConnection(connectorActor(organizationId, userId), "n8n");
-    if (!row || row.source !== "n8n") return null;
-    const credentials = JSON.parse(decryptGoogleDriveTokens(row.encryptedTokens, key)) as N8nCredentials;
-    return typeof credentials.baseUrl === "string" && typeof credentials.apiKey === "string"
-      ? credentials : null;
+    const row = await getPersonalIntegrationConnection(
+      connectorActor(organizationId, userId),
+      "n8n"
+    );
+    if (!row || row.source !== "n8n") {
+      return null;
+    }
+    const credentials = JSON.parse(
+      decryptGoogleDriveTokens(row.encryptedTokens, key)
+    ) as N8nCredentials;
+    return typeof credentials.baseUrl === "string" &&
+      typeof credentials.apiKey === "string"
+      ? credentials
+      : null;
   } catch {
     return null;
   }
 }
 
-export async function deleteN8nCredentials(organizationId: string, userId: string): Promise<boolean> {
+export async function deleteN8nCredentials(
+  organizationId: string,
+  userId: string
+): Promise<boolean> {
   const actor = requireConnectorActor(organizationId, userId);
   if (await revokePersonalIntegrationConnection(actor, "n8n")) {
     return true;
@@ -86,6 +113,9 @@ export async function deleteN8nCredentials(organizationId: string, userId: strin
   return (await getPersonalIntegrationConnection(actor, "n8n")) === null;
 }
 
-export async function isN8nConnected(organizationId: string, userId: string | null): Promise<boolean> {
+export async function isN8nConnected(
+  organizationId: string,
+  userId: string | null
+): Promise<boolean> {
   return (await getN8nCredentials(organizationId, userId)) !== null;
 }

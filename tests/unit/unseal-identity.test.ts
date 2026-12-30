@@ -47,7 +47,7 @@ function writeEnvelope(envelope: ReturnType<typeof seal>) {
 
 function run(keyOverride?: string) {
   const env = { ...process.env };
-  delete env.BRAND_SEAL_KEY;
+  env.BRAND_SEAL_KEY = undefined;
   if (keyOverride !== undefined) {
     env.BRAND_SEAL_KEY = keyOverride;
   }
@@ -100,7 +100,7 @@ describe("generates the sealed identity module", () => {
   });
 
   it("rejects missing and malformed keys before creating output", () => {
-    for (const value of [undefined, key.toString("base64") + "!"]) {
+    for (const value of [undefined, `${key.toString("base64")}!`]) {
       expect(run(value).status).toBe(1);
       expect(existsSync(output)).toBe(false);
     }

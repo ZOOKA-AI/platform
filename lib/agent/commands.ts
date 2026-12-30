@@ -31,6 +31,7 @@ import {
   evolutionTaskTitle,
 } from "@/lib/evolution/daily-cycle";
 import { ensureEvolutionProject } from "@/lib/evolution/project";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { isGoogleDriveConfigured } from "@/lib/integrations/google-drive/server";
 import { getLiveIntegrationStatus } from "@/lib/integrations/live-status";
 import {
@@ -41,7 +42,6 @@ import {
 } from "@/lib/media/gateway-image";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { paidGenerationEnabled } from "@/lib/studio/paid-switch";
-import { integrationDbPhases } from "@/lib/integrations/db-phase";
 
 /**
  * Command layer for the workspace agent.
@@ -797,7 +797,10 @@ async function completeIntegrationStatusCommand(
   try {
     const status = await getLiveIntegrationStatus(input.organizationId, {
       googleConfigured: isGoogleDriveConfigured(),
-      runDb: integrationDbPhases({ organizationId: input.organizationId, userId: input.userId }),
+      runDb: integrationDbPhases({
+        organizationId: input.organizationId,
+        userId: input.userId,
+      }),
     });
     const connected = [...status.connected];
     const needsReconnect = [...status.needsReconnect];

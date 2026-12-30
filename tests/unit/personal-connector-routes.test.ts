@@ -52,6 +52,7 @@ vi.mock("@/lib/saas/entitlements", () => ({
     runDb: (work: () => Promise<unknown>) => Promise<unknown>
   ) => {
     await runDb(async () => {
+      // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
       assert.deepEqual(m.phase, currentActor());
     });
     return {
@@ -119,6 +120,7 @@ const context: Context = {
 };
 const credential = "synthetic-personal-access-value-for-tests";
 const currentContext = () => {
+  // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
   assert.ok(m.context);
   return m.context;
 };
@@ -137,14 +139,16 @@ const request = (path: string, body?: unknown) =>
     body === undefined
       ? {
           headers: {
-            "x-displayed-organization-id": m.context?.organizationId ?? context.organizationId,
+            "x-displayed-organization-id":
+              m.context?.organizationId ?? context.organizationId,
           },
         }
       : {
           method: "POST",
           headers: {
             "content-type": "application/json",
-            "x-displayed-organization-id": m.context?.organizationId ?? context.organizationId,
+            "x-displayed-organization-id":
+              m.context?.organizationId ?? context.organizationId,
           },
           body: JSON.stringify(body),
         }
@@ -179,6 +183,7 @@ beforeEach(() => {
   ]);
   m.getOAuth.mockImplementation(
     async (org: string, provider: string, userId: string) => {
+      // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
       assert.deepEqual(m.phase, currentActor());
       const row = m.connections.get(key(org, userId ?? "legacy", provider));
       return row
@@ -191,6 +196,7 @@ beforeEach(() => {
     }
   );
   const remove = async (org: string, provider: string, userId: string) => {
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
     assert.deepEqual(m.phase, currentActor());
     m.connections.delete(key(org, userId ?? "legacy", provider));
     return true;
@@ -201,12 +207,16 @@ beforeEach(() => {
   m.read.mockResolvedValue({ accessToken: credential });
   m.save.mockImplementation(
     async (input: { workspaceId: string; userId: string }) => {
+      // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
       assert.deepEqual(m.phase, currentActor());
+      // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
       assert.equal(input.workspaceId, "workspace-a");
+      // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
       assert.equal(input.userId, "user-a");
     }
   );
   m.fetch.mockImplementation(async () => {
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
     assert.equal(m.phase, null);
     return Response.json({
       ok: true,
@@ -221,6 +231,7 @@ beforeEach(() => {
       options: { runDb: (work: () => Promise<unknown>) => Promise<unknown> }
     ) => {
       await options.runDb(async () => {
+        // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
         assert.deepEqual(m.phase, currentActor());
       });
       return {
@@ -234,26 +245,31 @@ beforeEach(() => {
     }
   );
   m.executable.mockImplementation(async (org: string, userId: string) => {
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
     assert.deepEqual(m.phase, currentActor());
     return org === "workspace-a" && userId === "user-a"
       ? { github: "2026-12-08T00:00:00.000Z" }
       : {};
   });
   m.n8nRead.mockImplementation(async (org: string, userId: string) => {
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
     assert.deepEqual(m.phase, currentActor());
     return org === "workspace-a" && userId === "user-a"
       ? { baseUrl: "https://personal.example.test", apiKey: credential }
       : null;
   });
   m.n8nValidate.mockImplementation(async () => {
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
     assert.equal(m.phase, null);
     return { ok: true, workflowCount: 1 };
   });
   m.n8nSave.mockImplementation(async () => {
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
     assert.deepEqual(m.phase, currentActor());
     return true;
   });
   m.n8nDelete.mockImplementation(async () => {
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
     assert.deepEqual(m.phase, currentActor());
     return true;
   });

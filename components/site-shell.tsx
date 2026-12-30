@@ -3,8 +3,8 @@
 import { usePathname } from "next/navigation";
 import {
   SessionContext,
-  SessionProvider,
   type SessionContextValue,
+  SessionProvider,
 } from "next-auth/react";
 import { type ReactNode, Suspense } from "react";
 import { Toaster } from "sonner";
@@ -16,14 +16,20 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Lang } from "@/lib/i18n";
 import { isOrphansWidgetPath } from "@/lib/orphans/widget-route";
 
-type ShellProps = { children: ReactNode; year: number; lang: Lang };
+interface ShellProps {
+  children: ReactNode;
+  year: number;
+  lang: Lang;
+}
 
 function RoutedShell({
   children,
   year,
 }: Pick<ShellProps, "children" | "year">) {
   const pathname = usePathname();
-  if (isOrphansWidgetPath(pathname)) return children;
+  if (isOrphansWidgetPath(pathname)) {
+    return children;
+  }
   return (
     <>
       <Toaster position="top-center" />
@@ -66,7 +72,7 @@ export function SiteShell({ children, year, lang }: ShellProps) {
     <TooltipProvider>
       <Suspense
         fallback={
-          <StaticShell year={year} lang={lang}>
+          <StaticShell lang={lang} year={year}>
             {children}
           </StaticShell>
         }

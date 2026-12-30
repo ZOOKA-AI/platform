@@ -1,9 +1,10 @@
 import type { MouseEvent } from "react";
-import {
-  trustedOrphansParent,
-  type PublicOrphansBinding,
-} from "@/lib/orphans/widget-transport";
 import { z } from "zod";
+import {
+  type PublicOrphansBinding,
+  trustedOrphansParent,
+} from "@/lib/orphans/widget-transport";
+
 const hosts = {
   quranenc: "quranenc.com",
   hadeethenc: "hadeethenc.com",
@@ -59,7 +60,9 @@ function openReference(
   binding: PublicOrphansBinding
 ) {
   const parentOrigin = trustedOrphansParent(binding);
-  if (!parentOrigin) return;
+  if (!parentOrigin) {
+    return;
+  }
   event.preventDefault();
   window.parent.postMessage(
     { type: "zooka:orphans:reference", url: event.currentTarget.href },
@@ -78,8 +81,8 @@ export function SourceCard({
   const literal = "whitespace-pre-wrap break-words [unicode-bidi:plaintext]";
   return (
     <article
+      className="notranslate bg-background space-y-3 rounded-lg border p-4"
       translate="no"
-      className="notranslate space-y-3 rounded-lg border bg-background p-4"
     >
       <h3 className="font-semibold" dir="auto">
         {record.title}
@@ -130,7 +133,7 @@ export function SourceCard({
           </>
         )}
       </dl>
-      <p className="break-all text-xs" dir="ltr">
+      <p className="text-xs break-all" dir="ltr">
         <a
           className="underline"
           href={record.sourceUrl}

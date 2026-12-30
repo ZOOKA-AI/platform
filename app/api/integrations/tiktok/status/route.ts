@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import {
   isTiktokConfigured,
   tiktokRedirectUri,
@@ -10,7 +9,6 @@ import {
   isTiktokStorageKeyPresent,
   listUploads,
 } from "@/lib/integrations/tiktok/store";
-import { requireWorkspaceRole } from "@/lib/auth/workspace";
 
 /**
  * Read-only view of the caller's own TikTok connection.
@@ -30,11 +28,14 @@ export async function GET() {
     context.user.id,
     10
   );
-  return NextResponse.json({
-    configured: isTiktokConfigured() && isTiktokStorageKeyPresent(),
-    redirectUri: tiktokRedirectUri(),
-    connection: view,
-    uploads,
-    scope: "user",
-  }, { headers: { "cache-control": "no-store" } });
+  return NextResponse.json(
+    {
+      configured: isTiktokConfigured() && isTiktokStorageKeyPresent(),
+      redirectUri: tiktokRedirectUri(),
+      connection: view,
+      uploads,
+      scope: "user",
+    },
+    { headers: { "cache-control": "no-store" } }
+  );
 }

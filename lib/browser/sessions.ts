@@ -3,7 +3,6 @@ import {
   browserOwnerPredicate,
   ownedBrowserSessionReference,
 } from "@/lib/browser/ownership";
-import { isUuid } from "@/lib/db/tenant";
 import { browserRuntime } from "@/lib/browser/runtime";
 import { db } from "@/lib/db/queries";
 import {
@@ -13,6 +12,7 @@ import {
   browserEvidence as schemaBrowserEvidence,
   browserSession as schemaBrowserSession,
 } from "@/lib/db/schema";
+import { isUuid } from "@/lib/db/tenant";
 import { commanderActiveDb, runWithCommanderDb } from "@/lib/db/tenant-context";
 import { ensureLiveBrowser } from "./resume";
 
@@ -188,7 +188,7 @@ export async function finishBrowserStep(
     );
   }
   await appendEvent({
-    ownerId: ownerId,
+    ownerId,
     organizationId,
     sessionId,
     kind: "agent_settled",
@@ -269,8 +269,9 @@ export async function createSession(input: {
   startUrl?: string | null;
   ttlMinutes?: number;
 }) {
-  if (!isUuid(input.organizationId) || !isUuid(input.ownerId))
+  if (!isUuid(input.organizationId) || !isUuid(input.ownerId)) {
     throw new BrowserControlError("session_actor_required");
+  }
   const [member] = await db
     .select({ userId: organizationMember.userId })
     .from(organizationMember)
@@ -281,7 +282,9 @@ export async function createSession(input: {
       )
     )
     .limit(1);
-  if (!member) throw new BrowserControlError("session_actor_not_authorized");
+  if (!member) {
+    throw new BrowserControlError("session_actor_not_authorized");
+  }
   if (input.taskId) {
     const [task] = await db
       .select({ id: agentTask.id })
@@ -294,7 +297,9 @@ export async function createSession(input: {
         )
       )
       .limit(1);
-    if (!task) throw new BrowserControlError("session_task_not_authorized");
+    if (!task) {
+      throw new BrowserControlError("session_task_not_authorized");
+    }
   }
   const ttl = Math.min(Math.max(input.ttlMinutes ?? 30, 5), 180);
   const [row] = await db
@@ -1185,7 +1190,7 @@ export async function markBroken(
     lastError: reason,
   });
   await appendEvent({
-    ownerId: ownerId,
+    ownerId,
     organizationId,
     sessionId,
     kind: "browser_terminated",
@@ -1243,7 +1248,7 @@ async function terminateSession(
       "stopping"
     );
     await appendEvent({
-      ownerId: ownerId,
+      ownerId,
       organizationId,
       sessionId,
       kind: confirmed

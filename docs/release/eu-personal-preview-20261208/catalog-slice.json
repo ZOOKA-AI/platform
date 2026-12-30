@@ -384,9 +384,7 @@
       "not_null": false
     },
     {
-      "acl": [
-        "zooka_platform=r/postgres"
-      ],
+      "acl": ["zooka_platform=r/postgres"],
       "name": "id",
       "type": "uuid",
       "table": "AgentExecution",
@@ -394,9 +392,7 @@
       "not_null": true
     },
     {
-      "acl": [
-        "zooka_platform=r/postgres"
-      ],
+      "acl": ["zooka_platform=r/postgres"],
       "name": "taskId",
       "type": "uuid",
       "table": "AgentExecution",
@@ -404,9 +400,7 @@
       "not_null": true
     },
     {
-      "acl": [
-        "zooka_platform=r/postgres"
-      ],
+      "acl": ["zooka_platform=r/postgres"],
       "name": "organizationId",
       "type": "character varying(64)",
       "table": "AgentExecution",
@@ -422,9 +416,7 @@
       "not_null": false
     },
     {
-      "acl": [
-        "zooka_platform=r/postgres"
-      ],
+      "acl": ["zooka_platform=r/postgres"],
       "name": "tool",
       "type": "character varying(64)",
       "table": "AgentExecution",
@@ -440,9 +432,7 @@
       "not_null": true
     },
     {
-      "acl": [
-        "zooka_platform=r/postgres"
-      ],
+      "acl": ["zooka_platform=r/postgres"],
       "name": "status",
       "type": "character varying(24)",
       "table": "AgentExecution",
@@ -498,9 +488,7 @@
       "not_null": false
     },
     {
-      "acl": [
-        "zooka_platform=r/postgres"
-      ],
+      "acl": ["zooka_platform=r/postgres"],
       "name": "leaseExpiresAt",
       "type": "timestamp without time zone",
       "table": "AgentExecution",
@@ -892,9 +880,7 @@
       "not_null": false
     },
     {
-      "acl": [
-        "zooka_platform=r/postgres"
-      ],
+      "acl": ["zooka_platform=r/postgres"],
       "name": "id",
       "type": "uuid",
       "table": "AgentTask",
@@ -902,9 +888,7 @@
       "not_null": true
     },
     {
-      "acl": [
-        "zooka_platform=r/postgres"
-      ],
+      "acl": ["zooka_platform=r/postgres"],
       "name": "title",
       "type": "character varying(200)",
       "table": "AgentTask",
@@ -912,9 +896,7 @@
       "not_null": true
     },
     {
-      "acl": [
-        "zooka_platform=r/postgres"
-      ],
+      "acl": ["zooka_platform=r/postgres"],
       "name": "instruction",
       "type": "text",
       "table": "AgentTask",
@@ -922,9 +904,7 @@
       "not_null": true
     },
     {
-      "acl": [
-        "zooka_platform=r/postgres"
-      ],
+      "acl": ["zooka_platform=r/postgres"],
       "name": "ownerAgentId",
       "type": "uuid",
       "table": "AgentTask",
@@ -956,9 +936,7 @@
       "not_null": true
     },
     {
-      "acl": [
-        "zooka_platform=r/postgres"
-      ],
+      "acl": ["zooka_platform=r/postgres"],
       "name": "status",
       "type": "character varying(24)",
       "table": "AgentTask",
@@ -1014,9 +992,7 @@
       "not_null": true
     },
     {
-      "acl": [
-        "zooka_platform=r/postgres"
-      ],
+      "acl": ["zooka_platform=r/postgres"],
       "name": "createdAt",
       "type": "timestamp without time zone",
       "table": "AgentTask",
@@ -1024,9 +1000,7 @@
       "not_null": true
     },
     {
-      "acl": [
-        "zooka_platform=r/postgres"
-      ],
+      "acl": ["zooka_platform=r/postgres"],
       "name": "organizationId",
       "type": "character varying(64)",
       "table": "AgentTask",
@@ -1050,9 +1024,7 @@
       "not_null": false
     },
     {
-      "acl": [
-        "zooka_platform=r/postgres"
-      ],
+      "acl": ["zooka_platform=r/postgres"],
       "name": "payload",
       "type": "json",
       "table": "AgentTask",
@@ -1524,9 +1496,7 @@
       "not_null": true
     },
     {
-      "acl": [
-        "zooka_platform=r/postgres"
-      ],
+      "acl": ["zooka_platform=r/postgres"],
       "name": "id",
       "type": "uuid",
       "table": "SchedulerRun",
@@ -1542,9 +1512,7 @@
       "not_null": true
     },
     {
-      "acl": [
-        "zooka_platform=w/postgres"
-      ],
+      "acl": ["zooka_platform=w/postgres"],
       "name": "finishedAt",
       "type": "timestamp without time zone",
       "table": "SchedulerRun",
@@ -1552,9 +1520,7 @@
       "not_null": false
     },
     {
-      "acl": [
-        "zooka_platform=aw/postgres"
-      ],
+      "acl": ["zooka_platform=aw/postgres"],
       "name": "status",
       "type": "character varying(24)",
       "table": "SchedulerRun",
@@ -1562,9 +1528,7 @@
       "not_null": true
     },
     {
-      "acl": [
-        "zooka_platform=w/postgres"
-      ],
+      "acl": ["zooka_platform=w/postgres"],
       "name": "claimedCount",
       "type": "integer",
       "table": "SchedulerRun",
@@ -1572,9 +1536,7 @@
       "not_null": true
     },
     {
-      "acl": [
-        "zooka_platform=w/postgres"
-      ],
+      "acl": ["zooka_platform=w/postgres"],
       "name": "succeededCount",
       "type": "integer",
       "table": "SchedulerRun",
@@ -1582,9 +1544,7 @@
       "not_null": true
     },
     {
-      "acl": [
-        "zooka_platform=w/postgres"
-      ],
+      "acl": ["zooka_platform=w/postgres"],
       "name": "failedCount",
       "type": "integer",
       "table": "SchedulerRun",
@@ -1592,9 +1552,7 @@
       "not_null": true
     },
     {
-      "acl": [
-        "zooka_platform=w/postgres"
-      ],
+      "acl": ["zooka_platform=w/postgres"],
       "name": "skippedCount",
       "type": "integer",
       "table": "SchedulerRun",
@@ -1602,9 +1560,7 @@
       "not_null": true
     },
     {
-      "acl": [
-        "zooka_platform=w/postgres"
-      ],
+      "acl": ["zooka_platform=w/postgres"],
       "name": "reclaimedCount",
       "type": "integer",
       "table": "SchedulerRun",
@@ -1612,9 +1568,7 @@
       "not_null": true
     },
     {
-      "acl": [
-        "zooka_platform=w/postgres"
-      ],
+      "acl": ["zooka_platform=w/postgres"],
       "name": "detail",
       "type": "json",
       "table": "SchedulerRun",
@@ -1622,9 +1576,7 @@
       "not_null": false
     },
     {
-      "acl": [
-        "zooka_platform=w/postgres"
-      ],
+      "acl": ["zooka_platform=w/postgres"],
       "name": "error",
       "type": "text",
       "table": "SchedulerRun",
@@ -2093,10 +2045,7 @@
     {
       "cmd": "ALL",
       "qual": "(((\"organizationId\")::text = current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)))",
-      "roles": [
-        "zooka_primary",
-        "zooka_runtime"
-      ],
+      "roles": ["zooka_primary", "zooka_runtime"],
       "tablename": "AgentApproval",
       "permissive": "PERMISSIVE",
       "policyname": "AgentApproval_tenant_isolation",
@@ -2106,9 +2055,7 @@
     {
       "cmd": "SELECT",
       "qual": "true",
-      "roles": [
-        "zooka_service"
-      ],
+      "roles": ["zooka_service"],
       "tablename": "AgentApproval",
       "permissive": "PERMISSIVE",
       "policyname": "service_server_select",
@@ -2118,10 +2065,7 @@
     {
       "cmd": "ALL",
       "qual": "(((\"organizationId\")::text = current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)))",
-      "roles": [
-        "zooka_primary",
-        "zooka_runtime"
-      ],
+      "roles": ["zooka_primary", "zooka_runtime"],
       "tablename": "AgentDecision",
       "permissive": "PERMISSIVE",
       "policyname": "AgentDecision_tenant_isolation",
@@ -2131,9 +2075,7 @@
     {
       "cmd": "SELECT",
       "qual": "true",
-      "roles": [
-        "zooka_service"
-      ],
+      "roles": ["zooka_service"],
       "tablename": "AgentDecision",
       "permissive": "PERMISSIVE",
       "policyname": "service_server_select",
@@ -2143,10 +2085,7 @@
     {
       "cmd": "ALL",
       "qual": "(((\"organizationId\")::text = current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)))",
-      "roles": [
-        "zooka_primary",
-        "zooka_runtime"
-      ],
+      "roles": ["zooka_primary", "zooka_runtime"],
       "tablename": "AgentExecution",
       "permissive": "PERMISSIVE",
       "policyname": "AgentExecution_tenant_isolation",
@@ -2156,9 +2095,7 @@
     {
       "cmd": "SELECT",
       "qual": "true",
-      "roles": [
-        "zooka_platform"
-      ],
+      "roles": ["zooka_platform"],
       "tablename": "AgentExecution",
       "permissive": "PERMISSIVE",
       "policyname": "scheduler_queue_read",
@@ -2168,9 +2105,7 @@
     {
       "cmd": "SELECT",
       "qual": "true",
-      "roles": [
-        "zooka_service"
-      ],
+      "roles": ["zooka_service"],
       "tablename": "AgentExecution",
       "permissive": "PERMISSIVE",
       "policyname": "service_server_select",
@@ -2180,10 +2115,7 @@
     {
       "cmd": "ALL",
       "qual": "(((\"organizationId\")::text = current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)))",
-      "roles": [
-        "zooka_primary",
-        "zooka_runtime"
-      ],
+      "roles": ["zooka_primary", "zooka_runtime"],
       "tablename": "AgentIdentity",
       "permissive": "PERMISSIVE",
       "policyname": "AgentIdentity_tenant_isolation",
@@ -2193,9 +2125,7 @@
     {
       "cmd": "SELECT",
       "qual": "true",
-      "roles": [
-        "zooka_service"
-      ],
+      "roles": ["zooka_service"],
       "tablename": "AgentIdentity",
       "permissive": "PERMISSIVE",
       "policyname": "service_server_select",
@@ -2205,10 +2135,7 @@
     {
       "cmd": "ALL",
       "qual": "(((\"organizationId\")::text = current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)))",
-      "roles": [
-        "zooka_primary",
-        "zooka_runtime"
-      ],
+      "roles": ["zooka_primary", "zooka_runtime"],
       "tablename": "AgentProject",
       "permissive": "PERMISSIVE",
       "policyname": "AgentProject_tenant_isolation",
@@ -2218,9 +2145,7 @@
     {
       "cmd": "SELECT",
       "qual": "true",
-      "roles": [
-        "zooka_service"
-      ],
+      "roles": ["zooka_service"],
       "tablename": "AgentProject",
       "permissive": "PERMISSIVE",
       "policyname": "service_server_select",
@@ -2230,9 +2155,7 @@
     {
       "cmd": "SELECT",
       "qual": "true",
-      "roles": [
-        "zooka_primary"
-      ],
+      "roles": ["zooka_primary"],
       "tablename": "AgentSchedule",
       "permissive": "PERMISSIVE",
       "policyname": "primary_server_select",
@@ -2242,9 +2165,7 @@
     {
       "cmd": "UPDATE",
       "qual": "true",
-      "roles": [
-        "zooka_primary"
-      ],
+      "roles": ["zooka_primary"],
       "tablename": "AgentSchedule",
       "permissive": "PERMISSIVE",
       "policyname": "primary_server_update",
@@ -2254,9 +2175,7 @@
     {
       "cmd": "SELECT",
       "qual": "true",
-      "roles": [
-        "zooka_service"
-      ],
+      "roles": ["zooka_service"],
       "tablename": "AgentSchedule",
       "permissive": "PERMISSIVE",
       "policyname": "service_server_select",
@@ -2266,10 +2185,7 @@
     {
       "cmd": "ALL",
       "qual": "(((\"organizationId\")::text = current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)))",
-      "roles": [
-        "zooka_primary",
-        "zooka_runtime"
-      ],
+      "roles": ["zooka_primary", "zooka_runtime"],
       "tablename": "AgentSchedule",
       "permissive": "PERMISSIVE",
       "policyname": "tenant_isolation",
@@ -2279,10 +2195,7 @@
     {
       "cmd": "ALL",
       "qual": "(((\"organizationId\")::text = current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)))",
-      "roles": [
-        "zooka_primary",
-        "zooka_runtime"
-      ],
+      "roles": ["zooka_primary", "zooka_runtime"],
       "tablename": "AgentTask",
       "permissive": "PERMISSIVE",
       "policyname": "AgentTask_tenant_isolation",
@@ -2292,9 +2205,7 @@
     {
       "cmd": "INSERT",
       "qual": null,
-      "roles": [
-        "zooka_primary"
-      ],
+      "roles": ["zooka_primary"],
       "tablename": "AgentTask",
       "permissive": "PERMISSIVE",
       "policyname": "primary_server_insert",
@@ -2304,9 +2215,7 @@
     {
       "cmd": "SELECT",
       "qual": "true",
-      "roles": [
-        "zooka_primary"
-      ],
+      "roles": ["zooka_primary"],
       "tablename": "AgentTask",
       "permissive": "PERMISSIVE",
       "policyname": "primary_server_select",
@@ -2316,9 +2225,7 @@
     {
       "cmd": "SELECT",
       "qual": "true",
-      "roles": [
-        "zooka_platform"
-      ],
+      "roles": ["zooka_platform"],
       "tablename": "AgentTask",
       "permissive": "PERMISSIVE",
       "policyname": "scheduler_queue_read",
@@ -2328,9 +2235,7 @@
     {
       "cmd": "SELECT",
       "qual": "true",
-      "roles": [
-        "zooka_service"
-      ],
+      "roles": ["zooka_service"],
       "tablename": "AgentTask",
       "permissive": "PERMISSIVE",
       "policyname": "service_server_select",
@@ -2340,10 +2245,7 @@
     {
       "cmd": "ALL",
       "qual": "(((\"organizationId\")::text = current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)))",
-      "roles": [
-        "zooka_primary",
-        "zooka_runtime"
-      ],
+      "roles": ["zooka_primary", "zooka_runtime"],
       "tablename": "BrowserEvent",
       "permissive": "PERMISSIVE",
       "policyname": "BrowserEvent_tenant_isolation",
@@ -2353,9 +2255,7 @@
     {
       "cmd": "SELECT",
       "qual": "true",
-      "roles": [
-        "zooka_service"
-      ],
+      "roles": ["zooka_service"],
       "tablename": "BrowserEvent",
       "permissive": "PERMISSIVE",
       "policyname": "service_server_select",
@@ -2365,10 +2265,7 @@
     {
       "cmd": "ALL",
       "qual": "(((\"organizationId\")::text = current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)))",
-      "roles": [
-        "zooka_primary",
-        "zooka_runtime"
-      ],
+      "roles": ["zooka_primary", "zooka_runtime"],
       "tablename": "BrowserEvidence",
       "permissive": "PERMISSIVE",
       "policyname": "BrowserEvidence_tenant_isolation",
@@ -2378,9 +2275,7 @@
     {
       "cmd": "SELECT",
       "qual": "true",
-      "roles": [
-        "zooka_service"
-      ],
+      "roles": ["zooka_service"],
       "tablename": "BrowserEvidence",
       "permissive": "PERMISSIVE",
       "policyname": "service_server_select",
@@ -2390,10 +2285,7 @@
     {
       "cmd": "ALL",
       "qual": "(((\"organizationId\")::text = current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)))",
-      "roles": [
-        "zooka_primary",
-        "zooka_runtime"
-      ],
+      "roles": ["zooka_primary", "zooka_runtime"],
       "tablename": "BrowserSession",
       "permissive": "PERMISSIVE",
       "policyname": "BrowserSession_tenant_isolation",
@@ -2403,9 +2295,7 @@
     {
       "cmd": "SELECT",
       "qual": "true",
-      "roles": [
-        "zooka_service"
-      ],
+      "roles": ["zooka_service"],
       "tablename": "BrowserSession",
       "permissive": "PERMISSIVE",
       "policyname": "service_server_select",
@@ -2415,10 +2305,7 @@
     {
       "cmd": "SELECT",
       "qual": "app_is_member(id)",
-      "roles": [
-        "zooka_primary",
-        "zooka_runtime"
-      ],
+      "roles": ["zooka_primary", "zooka_runtime"],
       "tablename": "Organization",
       "permissive": "PERMISSIVE",
       "policyname": "Organization_member_read",
@@ -2428,10 +2315,7 @@
     {
       "cmd": "SELECT",
       "qual": "((((id)::text = current_setting('app.organization_id'::text, true)) OR (EXISTS ( SELECT 1\n   FROM \"OrganizationMember\" m\n  WHERE ((m.\"organizationId\" = \"Organization\".id) AND ((m.\"userId\")::text = current_setting('app.user_id'::text, true)))))) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)))",
-      "roles": [
-        "zooka_primary",
-        "zooka_runtime"
-      ],
+      "roles": ["zooka_primary", "zooka_runtime"],
       "tablename": "Organization",
       "permissive": "PERMISSIVE",
       "policyname": "organization_member_read",
@@ -2441,10 +2325,7 @@
     {
       "cmd": "UPDATE",
       "qual": "(EXISTS ( SELECT 1\n   FROM \"OrganizationMember\" m\n  WHERE ((m.\"organizationId\" = \"Organization\".id) AND ((m.\"userId\")::text = current_setting('app.user_id'::text, true)) AND ((m.role)::text = 'owner'::text))))",
-      "roles": [
-        "zooka_primary",
-        "zooka_runtime"
-      ],
+      "roles": ["zooka_primary", "zooka_runtime"],
       "tablename": "Organization",
       "permissive": "PERMISSIVE",
       "policyname": "organization_owner_update",
@@ -2454,9 +2335,7 @@
     {
       "cmd": "INSERT",
       "qual": null,
-      "roles": [
-        "zooka_service"
-      ],
+      "roles": ["zooka_service"],
       "tablename": "Organization",
       "permissive": "PERMISSIVE",
       "policyname": "service_server_insert",
@@ -2466,9 +2345,7 @@
     {
       "cmd": "SELECT",
       "qual": "true",
-      "roles": [
-        "zooka_service"
-      ],
+      "roles": ["zooka_service"],
       "tablename": "Organization",
       "permissive": "PERMISSIVE",
       "policyname": "service_server_select",
@@ -2478,10 +2355,7 @@
     {
       "cmd": "SELECT",
       "qual": "app_is_member(\"organizationId\")",
-      "roles": [
-        "zooka_primary",
-        "zooka_runtime"
-      ],
+      "roles": ["zooka_primary", "zooka_runtime"],
       "tablename": "OrganizationMember",
       "permissive": "PERMISSIVE",
       "policyname": "OrganizationMember_self_read",
@@ -2491,9 +2365,7 @@
     {
       "cmd": "INSERT",
       "qual": null,
-      "roles": [
-        "zooka_service"
-      ],
+      "roles": ["zooka_service"],
       "tablename": "OrganizationMember",
       "permissive": "PERMISSIVE",
       "policyname": "service_server_insert",
@@ -2503,9 +2375,7 @@
     {
       "cmd": "SELECT",
       "qual": "true",
-      "roles": [
-        "zooka_service"
-      ],
+      "roles": ["zooka_service"],
       "tablename": "OrganizationMember",
       "permissive": "PERMISSIVE",
       "policyname": "service_server_select",
@@ -2515,10 +2385,7 @@
     {
       "cmd": "ALL",
       "qual": "((((\"organizationId\")::text = current_setting('app.organization_id'::text, true)) OR ((\"userId\")::text = current_setting('app.user_id'::text, true))) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)))",
-      "roles": [
-        "zooka_primary",
-        "zooka_runtime"
-      ],
+      "roles": ["zooka_primary", "zooka_runtime"],
       "tablename": "OrganizationMember",
       "permissive": "PERMISSIVE",
       "policyname": "tenant_isolation",
@@ -2528,9 +2395,7 @@
     {
       "cmd": "INSERT",
       "qual": null,
-      "roles": [
-        "zooka_primary"
-      ],
+      "roles": ["zooka_primary"],
       "tablename": "Project",
       "permissive": "PERMISSIVE",
       "policyname": "primary_server_insert",
@@ -2540,9 +2405,7 @@
     {
       "cmd": "SELECT",
       "qual": "true",
-      "roles": [
-        "zooka_primary"
-      ],
+      "roles": ["zooka_primary"],
       "tablename": "Project",
       "permissive": "PERMISSIVE",
       "policyname": "primary_server_select",
@@ -2552,9 +2415,7 @@
     {
       "cmd": "UPDATE",
       "qual": "true",
-      "roles": [
-        "zooka_primary"
-      ],
+      "roles": ["zooka_primary"],
       "tablename": "Project",
       "permissive": "PERMISSIVE",
       "policyname": "primary_server_update",
@@ -2564,9 +2425,7 @@
     {
       "cmd": "SELECT",
       "qual": "true",
-      "roles": [
-        "zooka_service"
-      ],
+      "roles": ["zooka_service"],
       "tablename": "Project",
       "permissive": "PERMISSIVE",
       "policyname": "service_server_select",
@@ -2576,10 +2435,7 @@
     {
       "cmd": "ALL",
       "qual": "(((\"organizationId\")::text = current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)))",
-      "roles": [
-        "zooka_primary",
-        "zooka_runtime"
-      ],
+      "roles": ["zooka_primary", "zooka_runtime"],
       "tablename": "Project",
       "permissive": "PERMISSIVE",
       "policyname": "tenant_isolation",
@@ -2589,9 +2445,7 @@
     {
       "cmd": "INSERT",
       "qual": null,
-      "roles": [
-        "zooka_platform"
-      ],
+      "roles": ["zooka_platform"],
       "tablename": "SchedulerRun",
       "permissive": "PERMISSIVE",
       "policyname": "scheduler_run_insert",
@@ -2601,9 +2455,7 @@
     {
       "cmd": "SELECT",
       "qual": "true",
-      "roles": [
-        "zooka_platform"
-      ],
+      "roles": ["zooka_platform"],
       "tablename": "SchedulerRun",
       "permissive": "PERMISSIVE",
       "policyname": "scheduler_run_read",
@@ -2613,9 +2465,7 @@
     {
       "cmd": "UPDATE",
       "qual": "true",
-      "roles": [
-        "zooka_platform"
-      ],
+      "roles": ["zooka_platform"],
       "tablename": "SchedulerRun",
       "permissive": "PERMISSIVE",
       "policyname": "scheduler_run_update",
@@ -2625,9 +2475,7 @@
     {
       "cmd": "SELECT",
       "qual": "true",
-      "roles": [
-        "zooka_service"
-      ],
+      "roles": ["zooka_service"],
       "tablename": "SchedulerRun",
       "permissive": "PERMISSIVE",
       "policyname": "service_server_select",
@@ -2637,10 +2485,7 @@
     {
       "cmd": "SELECT",
       "qual": "(id = auth.uid())",
-      "roles": [
-        "zooka_primary",
-        "zooka_runtime"
-      ],
+      "roles": ["zooka_primary", "zooka_runtime"],
       "tablename": "User",
       "permissive": "PERMISSIVE",
       "policyname": "User_self_read",
@@ -2650,10 +2495,7 @@
     {
       "cmd": "UPDATE",
       "qual": "(id = auth.uid())",
-      "roles": [
-        "zooka_primary",
-        "zooka_runtime"
-      ],
+      "roles": ["zooka_primary", "zooka_runtime"],
       "tablename": "User",
       "permissive": "PERMISSIVE",
       "policyname": "User_self_update",
@@ -2663,9 +2505,7 @@
     {
       "cmd": "INSERT",
       "qual": null,
-      "roles": [
-        "zooka_service"
-      ],
+      "roles": ["zooka_service"],
       "tablename": "User",
       "permissive": "PERMISSIVE",
       "policyname": "service_server_insert",
@@ -2675,9 +2515,7 @@
     {
       "cmd": "SELECT",
       "qual": "true",
-      "roles": [
-        "zooka_service"
-      ],
+      "roles": ["zooka_service"],
       "tablename": "User",
       "permissive": "PERMISSIVE",
       "policyname": "service_server_select",
@@ -2687,9 +2525,7 @@
     {
       "cmd": "UPDATE",
       "qual": "true",
-      "roles": [
-        "zooka_service"
-      ],
+      "roles": ["zooka_service"],
       "tablename": "User",
       "permissive": "PERMISSIVE",
       "policyname": "service_server_update",
@@ -2699,10 +2535,7 @@
     {
       "cmd": "SELECT",
       "qual": "((id)::text = current_setting('app.user_id'::text, true))",
-      "roles": [
-        "zooka_primary",
-        "zooka_runtime"
-      ],
+      "roles": ["zooka_primary", "zooka_runtime"],
       "tablename": "User",
       "permissive": "PERMISSIVE",
       "policyname": "user_self_read",
@@ -2712,10 +2545,7 @@
     {
       "cmd": "UPDATE",
       "qual": "((id)::text = current_setting('app.user_id'::text, true))",
-      "roles": [
-        "zooka_primary",
-        "zooka_runtime"
-      ],
+      "roles": ["zooka_primary", "zooka_runtime"],
       "tablename": "User",
       "permissive": "PERMISSIVE",
       "policyname": "user_self_update",
@@ -2725,10 +2555,7 @@
     {
       "cmd": "SELECT",
       "qual": "((EXISTS ( SELECT 1\n   FROM \"OrganizationMember\" m\n  WHERE ((m.\"userId\" = \"User\".id) AND ((m.\"organizationId\")::text = current_setting('app.organization_id'::text, true))))) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)))",
-      "roles": [
-        "zooka_primary",
-        "zooka_runtime"
-      ],
+      "roles": ["zooka_primary", "zooka_runtime"],
       "tablename": "User",
       "permissive": "PERMISSIVE",
       "policyname": "user_workspace_read",
@@ -2738,10 +2565,7 @@
     {
       "cmd": "ALL",
       "qual": "(((\"organizationId\")::text = current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)) AND app_is_org_member(current_setting('app.organization_id'::text, true)))",
-      "roles": [
-        "zooka_primary",
-        "zooka_runtime"
-      ],
+      "roles": ["zooka_primary", "zooka_runtime"],
       "tablename": "WorkspaceSecret",
       "permissive": "PERMISSIVE",
       "policyname": "WorkspaceSecret_tenant_isolation",
@@ -2751,9 +2575,7 @@
     {
       "cmd": "SELECT",
       "qual": "true",
-      "roles": [
-        "zooka_service"
-      ],
+      "roles": ["zooka_service"],
       "tablename": "WorkspaceSecret",
       "permissive": "PERMISSIVE",
       "policyname": "service_server_select",

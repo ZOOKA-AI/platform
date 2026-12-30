@@ -52,7 +52,11 @@ async function GETHandler(request: Request, context: Params) {
   const organizationId = callerOrganizationId(caller);
   const viewerUserId = caller.kind === "owner" ? caller.userId : null;
 
-  const schedule = await getSchedule({ organizationId, scheduleId: id });
+  const schedule = await getSchedule({
+    organizationId,
+    scheduleId: id,
+    viewerUserId,
+  });
   if (!schedule) {
     return json({ error: "not_found" }, 404);
   }
@@ -67,6 +71,7 @@ async function GETHandler(request: Request, context: Params) {
     history: await scheduleHistory({
       organizationId,
       scheduleId: id,
+      viewerUserId,
       limit: 20,
     }),
   });
@@ -96,7 +101,11 @@ async function PATCHHandler(request: Request, context: Params) {
     // Only validate what was actually sent: a title-only edit must not be rejected because
     // the caller did not repeat the cron expression.
     if (patch.cronExpression !== undefined || patch.timezone !== undefined) {
-      const current = await getSchedule({ organizationId, scheduleId: id });
+      const current = await getSchedule({
+        organizationId,
+        scheduleId: id,
+        viewerUserId,
+      });
       if (!current) {
         return json({ error: "not_found" }, 404);
       }
@@ -112,6 +121,7 @@ async function PATCHHandler(request: Request, context: Params) {
     const updated = await updateSchedule({
       organizationId,
       scheduleId: id,
+      viewerUserId,
       patch,
     });
     if (updated === null) {
@@ -129,6 +139,7 @@ async function PATCHHandler(request: Request, context: Params) {
     const toggled = await setScheduleEnabled({
       organizationId,
       scheduleId: id,
+      viewerUserId,
       enabled,
     });
     if (!toggled) {
@@ -137,7 +148,11 @@ async function PATCHHandler(request: Request, context: Params) {
     return json({ schedule: toggled });
   }
 
-  const current = await getSchedule({ organizationId, scheduleId: id });
+  const current = await getSchedule({
+    organizationId,
+    scheduleId: id,
+    viewerUserId,
+  });
   if (!current) {
     return json({ error: "not_found" }, 404);
   }
@@ -157,6 +172,7 @@ async function DELETEHandler(request: Request, context: Params) {
   const removed = await deleteSchedule({
     organizationId: callerOrganizationId(caller),
     scheduleId: id,
+    viewerUserId: caller.kind === "owner" ? caller.userId : null,
   });
   if (!removed) {
     return json({ error: "not_found" }, 404);

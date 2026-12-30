@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
-import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import {
   disconnectIntegration,
   hasIntegrationAccessToken,
   listWorkspaceIntegrations,
 } from "@/lib/integrations/catalog";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import {
   APP_CONNECT,
   isAppConnectConfigured,
@@ -56,8 +56,8 @@ export async function GET(
     organizationId: context.organizationId,
     userId,
   });
-  const { connection, tokenState, workspaceConnected, vercelKey } =
-    await runDb(async () => {
+  const { connection, tokenState, workspaceConnected, vercelKey } = await runDb(
+    async () => {
       // Match the connection used by the provider probe when both stores have a grant.
       const connection = isOAuth
         ? await getOAuthConnection(context.organizationId, provider, userId)
@@ -67,11 +67,7 @@ export async function GET(
       const vercelKey = provider === "vercel" && !connection;
       const tokenState =
         (isToken || vercelKey) && !connection
-          ? await tokenProviderState(
-              context.organizationId,
-              provider,
-              userId
-            )
+          ? await tokenProviderState(context.organizationId, provider, userId)
           : null;
       const workspaceConnected =
         tokenState?.connected === true &&
@@ -82,27 +78,32 @@ export async function GET(
             userId
           ).catch(() => false)));
       return { connection, tokenState, workspaceConnected, vercelKey };
-    });
-  return NextResponse.json({
-    provider,
-    configured: !isOAuth || isOAuthProviderConfigured(provider),
-    connected: connection !== null || workspaceConnected,
-    ...(vercelKey && workspaceConnected
-      ? { credentialSource: "workspace" }
-      : {}),
-    accountName: connection?.accountName ?? tokenState?.accountName ?? null,
-    avatarUrl: connection?.avatarUrl ?? null,
-    connectedAt: connection?.connectedAt ?? tokenState?.connectedAt ?? null,
-    ...(isToken
-      ? {
-          lastError: tokenState?.lastError ?? null,
-          oneClick:
-            isAppConnectProviderId(provider) && isAppConnectConfigured(provider)
-              ? { needsShop: APP_CONNECT[provider].needsShop }
-              : null,
-        }
-      : {}),
-  }, { headers: { "cache-control": "no-store" } });
+    }
+  );
+  return NextResponse.json(
+    {
+      provider,
+      configured: !isOAuth || isOAuthProviderConfigured(provider),
+      connected: connection !== null || workspaceConnected,
+      ...(vercelKey && workspaceConnected
+        ? { credentialSource: "workspace" }
+        : {}),
+      accountName: connection?.accountName ?? tokenState?.accountName ?? null,
+      avatarUrl: connection?.avatarUrl ?? null,
+      connectedAt: connection?.connectedAt ?? tokenState?.connectedAt ?? null,
+      ...(isToken
+        ? {
+            lastError: tokenState?.lastError ?? null,
+            oneClick:
+              isAppConnectProviderId(provider) &&
+              isAppConnectConfigured(provider)
+                ? { needsShop: APP_CONNECT[provider].needsShop }
+                : null,
+          }
+        : {}),
+    },
+    { headers: { "cache-control": "no-store" } }
+  );
 }
 
 export async function DELETE(
@@ -119,8 +120,14 @@ export async function DELETE(
   if (!context || context.user.type !== "regular") {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  if (request.headers.get("x-displayed-organization-id") !== context.organizationId) {
-    return NextResponse.json({ error: "workspace_selection_changed" }, { status: 409 });
+  if (
+    request.headers.get("x-displayed-organization-id") !==
+    context.organizationId
+  ) {
+    return NextResponse.json(
+      { error: "workspace_selection_changed" },
+      { status: 409 }
+    );
   }
   const userId = context.user.id;
   const runDb = integrationDbPhases({
@@ -165,21 +172,13 @@ export async function DELETE(
       // removal; failed storage must never be presented as a successful disconnect.
       if (
         isOAuth &&
-        !(await deleteOAuthConnection(
-          context.organizationId,
-          provider,
-          userId
-        ))
+        !(await deleteOAuthConnection(context.organizationId, provider, userId))
       ) {
         throw new Error("integration_connection_remains");
       }
       if (
         isToken &&
-        !(await disconnectIntegration(
-          context.organizationId,
-          provider,
-          userId
-        ))
+        !(await disconnectIntegration(context.organizationId, provider, userId))
       ) {
         throw new Error("integration_connection_remains");
       }
@@ -205,8 +204,14 @@ export async function POST(
   if (!context || context.user.type !== "regular") {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
-  const entitlements = await getWorkspaceEntitlements(context.organizationId, runDb);
+  const runDb = integrationDbPhases({
+    organizationId: context.organizationId,
+    userId: context.user.id,
+  });
+  const entitlements = await getWorkspaceEntitlements(
+    context.organizationId,
+    runDb
+  );
   if (!entitlements.canConnectIntegrations) {
     return NextResponse.json({ error: "upgrade_required" }, { status: 402 });
   }

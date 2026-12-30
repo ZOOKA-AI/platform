@@ -4,7 +4,9 @@ function previewOrigin(
   value: string | undefined,
   project: "chatbot" | "zekr-ai"
 ) {
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
   const host = new RegExp(
     `^${project}-(?:git-[a-z0-9-]+|[a-z0-9]{9})-[a-z0-9][a-z0-9-]*\\.vercel\\.app$`
   );
@@ -30,7 +32,9 @@ export function getPlatformOrphansBinding(
       platformOrigin: "https://zooka-ai.com",
     };
   }
-  if (env.VERCEL_ENV !== "preview") return null;
+  if (env.VERCEL_ENV !== "preview") {
+    return null;
+  }
   const portalOrigin = previewOrigin(
     env.ORPHANS_AGENT_PREVIEW_ZEKR_ORIGIN,
     "zekr-ai"
@@ -45,7 +49,8 @@ export function getPlatformOrphansBinding(
     ![env.VERCEL_URL, env.VERCEL_BRANCH_URL].includes(
       new URL(platformOrigin).host
     )
-  )
+  ) {
     return null;
+  }
   return { portalOrigin, platformOrigin };
 }

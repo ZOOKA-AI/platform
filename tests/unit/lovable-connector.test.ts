@@ -29,7 +29,10 @@ vi.mock("@/lib/integrations/catalog", () => ({
   readActiveTokenSnapshot,
   replaceTokensIfUnchanged,
 }));
-vi.mock("@/lib/db/tenant-client", () => ({ runInTenantPhase: async (_context: unknown, work: () => Promise<unknown>) => work() }));
+vi.mock("@/lib/db/tenant-client", () => ({
+  runInTenantPhase: async (_context: unknown, work: () => Promise<unknown>) =>
+    work(),
+}));
 vi.mock("@/lib/studio/outbound-guard", () => ({ guardedFetch }));
 vi.mock("@/lib/saas/entitlements", () => ({ getWorkspaceEntitlements }));
 

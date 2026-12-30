@@ -7,8 +7,8 @@ import { drizzle } from "drizzle-orm/pglite";
 import { afterEach, beforeEach, describe, test, vi } from "vitest";
 import { workspaceReadinessInspect } from "@/lib/agents/worker-tools/workspace-readiness";
 import { runWithCommanderDb } from "@/lib/db/tenant-context";
-import { schema } from "./drizzle-fixture";
 import { applyTaskActorFixture } from "../helpers/task-actor-schema";
+import { schema } from "./drizzle-fixture";
 
 vi.mock("server-only", () => ({}));
 

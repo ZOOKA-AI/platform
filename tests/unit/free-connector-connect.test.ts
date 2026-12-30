@@ -167,11 +167,11 @@ describe("authenticated Free connection contract", () => {
     "requests only the selected Google product for %s",
     async (product, scopes) => {
       const result = await google(
-        request("google-drive/connect?product=" + product)
+        request(`google-drive/connect?product=${product}`)
       );
       const url = new URL(result.headers.get("location") ?? "");
       expect(url.searchParams.get("scope")?.split(" ")).toEqual(
-        scopes.map((s) => "https://www.googleapis.com/auth/" + s)
+        scopes.map((s) => `https://www.googleapis.com/auth/${s}`)
       );
       expect(url.searchParams.get("code_challenge_method")).toBe("S256");
     }
@@ -186,7 +186,7 @@ describe("authenticated Free connection contract", () => {
     "refuses unsupported or ambiguous Google consent %s",
     async (selection) => {
       const result = await google(
-        request("google-drive/connect?product=" + selection)
+        request(`google-drive/connect?product=${selection}`)
       );
       expect(result.status).toBe(400);
       expect(result.headers.has("location")).toBe(false);

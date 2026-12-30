@@ -145,10 +145,10 @@ import { createTaskPlanTools } from "@/lib/ai/tools/task-plan";
 import { createTelegramAdsTools } from "@/lib/ai/tools/telegram-ads";
 import { createTelegramBotTools } from "@/lib/ai/tools/telegram-bot";
 import { createWebSearch } from "@/lib/ai/tools/web-search";
-import { createWorkspaceConnectorTools } from "@/lib/ai/workspace-connector-tools";
 import { createXTools } from "@/lib/ai/tools/x";
 import { createChatTracing } from "@/lib/ai/tracing";
 import { messageUnits } from "@/lib/ai/usage-units";
+import { createWorkspaceConnectorTools } from "@/lib/ai/workspace-connector-tools";
 import {
   documentDecision,
   requiresEditApproval,
@@ -1513,7 +1513,10 @@ async function POSTImpl(
             organizationId: workspaceContext.organizationId,
             userId: session.user.id,
             agentAccessAuthorized,
-            agentUsageReservationId: agentAccessAuthorized && agentReservation?.allowed ? agentReservation.reservationId : null,
+            agentUsageReservationId:
+              agentAccessAuthorized && agentReservation?.allowed
+                ? agentReservation.reservationId
+                : null,
             canManage: ["owner", "admin"].includes(
               String(workspaceContext.role)
             ),

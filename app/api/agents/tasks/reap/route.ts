@@ -10,9 +10,9 @@ import {
   unauthorized,
 } from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
+import { taskViewerPredicate } from "@/lib/agents/task-visibility";
 import { db } from "@/lib/db/queries";
 import { agentIdentity, agentTask } from "@/lib/db/schema";
-import { taskViewerPredicate } from "@/lib/agents/task-visibility";
 
 /**
  * Failover reaper.

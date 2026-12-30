@@ -1,6 +1,7 @@
-import { reportReadOnlyWrite } from "@/lib/db/write-incident";
 import { NextResponse } from "next/server";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
+import { reportReadOnlyWrite } from "@/lib/db/write-incident";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import {
   GOOGLE_DRIVE_COOKIE_PATH,
   GOOGLE_DRIVE_STATE_COOKIE,
@@ -11,9 +12,12 @@ import {
   getGoogleDriveOAuthConfig,
   saveGoogleDriveTokens,
 } from "@/lib/integrations/google-drive/server";
-import { GOOGLE_CONSENT_SCOPES, googleProvidersForScopes, parseGoogleDriveTokens } from "@/lib/integrations/google-drive/token-response";
+import {
+  GOOGLE_CONSENT_SCOPES,
+  googleProvidersForScopes,
+  parseGoogleDriveTokens,
+} from "@/lib/integrations/google-drive/token-response";
 import { applyReturnTo } from "@/lib/integrations/oauth/return-to";
-import { integrationDbPhases } from "@/lib/integrations/db-phase";
 
 function finish(result: string, stage?: string) {
   const config = getGoogleDriveOAuthConfig();
@@ -41,7 +45,12 @@ function finish(result: string, stage?: string) {
 export async function GET(request: Request) {
   // Back to the chat that asked for this connection, when one did.
   const done = (result: string, stage?: string, provider = "google_drive") =>
-    applyReturnTo(finish(result, stage), request, provider, result === "connected");
+    applyReturnTo(
+      finish(result, stage),
+      request,
+      provider,
+      result === "connected"
+    );
   const requestUrl = new URL(request.url);
   const context = await requireWorkspaceRole("member");
   const config = getGoogleDriveOAuthConfig();
@@ -97,7 +106,10 @@ export async function GET(request: Request) {
   ) {
     return done("error", "state_binding");
   }
-  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
+  const runDb = integrationDbPhases({
+    organizationId: context.organizationId,
+    userId: context.user.id,
+  });
 
   try {
     const response = await fetch("https://oauth2.googleapis.com/token", {
@@ -121,11 +133,19 @@ export async function GET(request: Request) {
       return done("error", `token_${response.status}`);
     }
     const value = await response.json();
-    const tokens = parseGoogleDriveTokens(value, undefined, GOOGLE_CONSENT_SCOPES[stateBinding.profile]);
+    const tokens = parseGoogleDriveTokens(
+      value,
+      undefined,
+      GOOGLE_CONSENT_SCOPES[stateBinding.profile]
+    );
     try {
-      await runDb(() => saveGoogleDriveTokens(context.organizationId, tokens, context.user.id));
+      await runDb(() =>
+        saveGoogleDriveTokens(context.organizationId, tokens, context.user.id)
+      );
     } catch (error) {
-      if (await reportReadOnlyWrite(error, "google_drive")) return done("retry");
+      if (await reportReadOnlyWrite(error, "google_drive")) {
+        return done("retry");
+      }
       console.error("Google Drive token storage failed");
       return done("error", "save");
     }
@@ -133,7 +153,11 @@ export async function GET(request: Request) {
     // Gmail send-only has no read badge. The return screen still verifies the
     // requested product before a pending chat can resume.
     const result = done("connected", undefined, granted[0] ?? "gmail");
-    const target = new URL(result.headers.get("location")!);
+    const location = result.headers.get("location");
+    if (!location) {
+      return result;
+    }
+    const target = new URL(location);
     if (target.searchParams.has("connected")) {
       target.searchParams.set("googleProducts", granted.join(","));
       result.headers.set("location", target.toString());

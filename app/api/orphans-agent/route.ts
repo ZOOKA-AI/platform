@@ -20,18 +20,23 @@ export async function POST(request: Request) {
     return error("عنوان النشر غير مرتبط بخدمة ذكر.", 403);
   }
   const auth = request.headers.get("authorization");
-  if (!auth?.startsWith("Bearer "))
+  if (!auth?.startsWith("Bearer ")) {
     return error("تسجيل الدخول إلى خدمة ذكر مطلوب.", 401);
+  }
   if (
     request.headers.get("content-type")?.split(";")[0].trim() !==
     "application/json"
-  )
+  ) {
     return error("صيغة الطلب غير مدعومة.", 415);
+  }
   const raw = await readOrphansBody(request).catch(() => null);
-  if (raw === null) return error("تعذرت قراءة الطلب بالحجم المسموح.", 413);
+  if (raw === null) {
+    return error("تعذرت قراءة الطلب بالحجم المسموح.", 413);
+  }
   const subject = verifyOrphansAssertion(auth, raw);
-  if (!subject)
+  if (!subject) {
     return error("انتهت صلاحية طلب الجلسة. أعد المحاولة من صفحة الخدمة.", 401);
+  }
   let input: unknown;
   try {
     input = JSON.parse(raw);
@@ -39,19 +44,25 @@ export async function POST(request: Request) {
     return error("تحقق من صيغة الطلب.", 400);
   }
   const body = orphansRequest.safeParse(input);
-  if (!body.success) return error("تحقق من تفاصيل الطلب.", 400);
+  if (!body.success) {
+    return error("تحقق من تفاصيل الطلب.", 400);
+  }
   const store = await getOrphansAgentStore(subject).catch(() => null);
-  if (!store) return error("خدمة المحادثة غير متاحة لهذا الحساب حاليًا.", 403);
+  if (!store) {
+    return error("خدمة المحادثة غير متاحة لهذا الحساب حاليًا.", 403);
+  }
   const revalidate = async () => {
     request.signal.throwIfAborted();
-    if (verifyOrphansAssertion(auth, raw) !== subject)
+    if (verifyOrphansAssertion(auth, raw) !== subject) {
       throw new Error("expired");
+    }
     const current = await getOrphansAgentStore(subject);
     if (
       current.organizationId !== store.organizationId ||
       current.userId !== store.userId
-    )
+    ) {
       throw new Error("membership_changed");
+    }
   };
   const encoder = new TextEncoder();
   const cancelled = new AbortController();
@@ -63,8 +74,9 @@ export async function POST(request: Request) {
   const stream = new ReadableStream({
     async start(controller) {
       const emit = (value: Record<string, unknown>) => {
-        if (!cancelled.signal.aborted)
-          controller.enqueue(encoder.encode(JSON.stringify(value) + "\n"));
+        if (!cancelled.signal.aborted) {
+          controller.enqueue(encoder.encode(`${JSON.stringify(value)}\n`));
+        }
       };
       try {
         await runOrphansRequest(body.data, store, revalidate, emit, signal);

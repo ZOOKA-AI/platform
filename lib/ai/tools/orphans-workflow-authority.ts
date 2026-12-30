@@ -2,16 +2,20 @@ import "server-only";
 
 import { z } from "zod";
 import {
-  withTenantScope,
   type TenantRunner,
   type TenantTx,
+  withTenantScope,
 } from "@/lib/db/tenant";
 import type { McpRegistry } from "@/lib/mcp/client-adapter";
 import type { WorkflowAuthority } from "./workflow-automation";
 
 const routeScope = "/orphansservice" as const;
 
-type Context = { organizationId: string; userId: string; runner: TenantRunner };
+interface Context {
+  organizationId: string;
+  userId: string;
+  runner: TenantRunner;
+}
 
 /** Only a separately provisioned, reviewed public referral catalogue is exposed.
  * The endpoint and token are service deployment settings; chat never selects them.
@@ -19,8 +23,9 @@ type Context = { organizationId: string; userId: string; runner: TenantRunner };
  */
 function isolatedCatalogue(organizationId: string): McpRegistry {
   const endpoint = process.env.ORPHANS_PUBLIC_CATALOGUE_MCP_URL;
-  if (!endpoint || !process.env.ORPHANS_PUBLIC_CATALOGUE_MCP_TOKEN)
+  if (!endpoint || !process.env.ORPHANS_PUBLIC_CATALOGUE_MCP_TOKEN) {
     return new Map();
+  }
   try {
     const parsed = new URL(endpoint);
     if (
@@ -31,8 +36,9 @@ function isolatedCatalogue(organizationId: string): McpRegistry {
       parsed.search ||
       parsed.hostname === "connector.get-ryze.ai" ||
       parsed.href !== endpoint
-    )
+    ) {
       return new Map();
+    }
   } catch {
     return new Map();
   }
@@ -92,8 +98,9 @@ export function createOrphansWorkflowAuthority({
       const role = await tx.query<{ role: string }>(
         "select current_user as role"
       );
-      if (role.rows[0]?.role !== "zooka_runtime" || !bound())
+      if (role.rows[0]?.role !== "zooka_runtime" || !bound()) {
         throw new Error("isolated_scope_unavailable");
+      }
       return work(tx);
     });
   }
@@ -108,8 +115,9 @@ export function createOrphansWorkflowAuthority({
       throw new Error("isolated_database_callback_not_registered");
     },
     canUse: async (manage) => {
-      if (!bound() || process.env.ORPHANS_WORKFLOW_EMERGENCY_STOP === "1")
+      if (!bound() || process.env.ORPHANS_WORKFLOW_EMERGENCY_STOP === "1") {
         return false;
+      }
       const { rows } = await scoped((tx) =>
         tx.query<{ permitted: boolean }>(
           `
@@ -124,11 +132,15 @@ export function createOrphansWorkflowAuthority({
       return rows[0]?.permitted === true;
     },
     readSecret: async (key) => {
-      if (!bound()) return null;
-      if (key === "N8N_APPROVED_WORKFLOWS")
+      if (!bound()) {
+        return null;
+      }
+      if (key === "N8N_APPROVED_WORKFLOWS") {
         return process.env.ORPHANS_N8N_APPROVED_WORKFLOWS ?? null;
-      if (key === "N8N_WEBHOOK_TOKEN")
+      }
+      if (key === "N8N_WEBHOOK_TOKEN") {
         return process.env.ORPHANS_N8N_WEBHOOK_TOKEN ?? null;
+      }
       return null;
     },
     n8nCredentials: async () => {
@@ -168,7 +180,9 @@ export function createOrphansWorkflowAuthority({
           [organizationId, userId, key, fingerprint, status]
         )
       );
-      if (rows.length !== 1) throw new Error("isolated_receipt_not_recorded");
+      if (rows.length !== 1) {
+        throw new Error("isolated_receipt_not_recorded");
+      }
     },
   };
 }

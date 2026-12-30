@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
-import { disconnectGoogleDrive } from "@/lib/integrations/google-drive/server";
 import { integrationDbPhases } from "@/lib/integrations/db-phase";
+import { disconnectGoogleDrive } from "@/lib/integrations/google-drive/server";
 
 export async function DELETE() {
   const context = await requireWorkspaceRole("member");
@@ -13,7 +13,14 @@ export async function DELETE() {
       }
     );
   }
-  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
-  const result = await disconnectGoogleDrive(context.organizationId, context.user.id, runDb);
+  const runDb = integrationDbPhases({
+    organizationId: context.organizationId,
+    userId: context.user.id,
+  });
+  const result = await disconnectGoogleDrive(
+    context.organizationId,
+    context.user.id,
+    runDb
+  );
   return NextResponse.json(result);
 }

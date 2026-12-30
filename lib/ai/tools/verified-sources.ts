@@ -81,8 +81,7 @@ export interface VerifiedSourceRecord {
 }
 
 type RetrievalResult =
-  | { ok: true; source: VerifiedSourceRecord }
-  | { ok: false; code: FailureCode };
+  { ok: true; source: VerifiedSourceRecord } | { ok: false; code: FailureCode };
 type FetchSource = typeof guardedFetch;
 
 class SourceError extends Error {

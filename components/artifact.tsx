@@ -440,9 +440,9 @@ function PureArtifact({
                 <ArtifactMessages
                   addToolApprovalResponse={addToolApprovalResponse}
                   artifactStatus={artifact.status}
-                  lang={lang}
                   chatId={chatId}
                   isReadonly={isReadonly}
+                  lang={lang}
                   messages={messages}
                   regenerate={regenerate}
                   setMessages={setMessages}
@@ -737,7 +737,10 @@ function PureArtifact({
 }
 
 export const Artifact = memo(PureArtifact, (prevProps, nextProps) => {
-  if (prevProps.lang !== nextProps.lang || prevProps.status !== nextProps.status) {
+  if (
+    prevProps.lang !== nextProps.lang ||
+    prevProps.status !== nextProps.status
+  ) {
     return false;
   }
   if (!equal(prevProps.votes, nextProps.votes)) {

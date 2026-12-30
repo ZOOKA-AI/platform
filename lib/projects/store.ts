@@ -1,4 +1,3 @@
-import { taskViewerPredicate } from "@/lib/agents/task-visibility";
 import "server-only";
 
 import { and, desc, eq, isNull, ne } from "drizzle-orm";

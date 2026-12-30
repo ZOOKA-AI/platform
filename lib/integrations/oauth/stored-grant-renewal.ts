@@ -1,8 +1,8 @@
 import "server-only";
 
 import {
-  type IntegrationTokens,
   getIntegrationTokenBundle,
+  type IntegrationTokens,
   readActiveTokenSnapshot,
   replaceTokensIfUnchanged,
   updateIntegrationTokensIfUnchanged,
@@ -49,77 +49,83 @@ export function renewStoredGrant(input: {
   // workspace renewal contract used by the one-tap callers and their tests.
   const actor =
     runDb.actor?.organizationId === workspaceId ? runDb.actor : null;
-  return runExclusive(`oauth-renew:${providerId}:${workspaceId}:${actor?.userId ?? "workspace"}`, async () => {
-    const snapshot = actor
-      ? await runDb(async () => {
-          const bundle = await getIntegrationTokenBundle(
-            workspaceId,
-            providerId,
-            actor.userId,
-            { recordUse: false }
-          );
-          return bundle
-            ? {
-                encrypted: bundle.encryptedTokens,
-                tokens: bundle.tokens,
-                connectionId: bundle.connectionId,
-              }
-            : null;
-        })
-      : await runDb(async () => {
-          const legacy = await readActiveTokenSnapshot(workspaceId, providerId);
-          return legacy
-            ? { ...legacy, connectionId: null as string | null }
-            : null;
-        });
-    if (!snapshot) {
-      return null;
-    }
-    const refreshToken = text(snapshot.tokens.refreshToken);
-    if (snapshot.tokens.connectedVia !== "oauth" || !refreshToken) {
-      return null;
-    }
-
-    let renewed: RenewedGrant | null = null;
-    try {
-      renewed = await input.exchange(refreshToken, snapshot.tokens);
-    } catch {
-      renewed = null;
-    }
-    const accessToken = text(renewed?.accessToken);
-    if (!renewed || !accessToken) {
-      return null;
-    }
-    const expiresAt = renewed.expiresAt;
-
-    const { accessToken: _old, ...kept } = snapshot.tokens;
-    const tokens: IntegrationTokens = {
-      ...kept,
-      accessToken,
-      tokenType: "bearer",
-      connectedVia: "oauth",
-      refreshToken: text(renewed.refreshToken) ?? refreshToken,
-      expiresAt,
-    };
-    const stored = await runDb(() =>
-      actor
-        ? updateIntegrationTokensIfUnchanged({
-            workspaceId,
-            userId: actor.userId,
-            providerId,
-            connectionId: snapshot.connectionId as string,
-            previousEncryptedTokens: snapshot.encrypted,
-            tokens,
-            expiresAt: expiresAt ? new Date(expiresAt) : null,
+  return runExclusive(
+    `oauth-renew:${providerId}:${workspaceId}:${actor?.userId ?? "workspace"}`,
+    async () => {
+      const snapshot = actor
+        ? await runDb(async () => {
+            const bundle = await getIntegrationTokenBundle(
+              workspaceId,
+              providerId,
+              actor.userId,
+              { recordUse: false }
+            );
+            return bundle
+              ? {
+                  encrypted: bundle.encryptedTokens,
+                  tokens: bundle.tokens,
+                  connectionId: bundle.connectionId,
+                }
+              : null;
           })
-        : replaceTokensIfUnchanged({
-            workspaceId,
-            providerId,
-            previousEncrypted: snapshot.encrypted,
-            tokens,
-            expiresAt: expiresAt ? new Date(expiresAt) : null,
-          })
-    );
-    return stored ? accessToken : null;
-  });
+        : await runDb(async () => {
+            const legacy = await readActiveTokenSnapshot(
+              workspaceId,
+              providerId
+            );
+            return legacy
+              ? { ...legacy, connectionId: null as string | null }
+              : null;
+          });
+      if (!snapshot) {
+        return null;
+      }
+      const refreshToken = text(snapshot.tokens.refreshToken);
+      if (snapshot.tokens.connectedVia !== "oauth" || !refreshToken) {
+        return null;
+      }
+
+      let renewed: RenewedGrant | null = null;
+      try {
+        renewed = await input.exchange(refreshToken, snapshot.tokens);
+      } catch {
+        renewed = null;
+      }
+      const accessToken = text(renewed?.accessToken);
+      if (!renewed || !accessToken) {
+        return null;
+      }
+      const expiresAt = renewed.expiresAt;
+
+      const { accessToken: _old, ...kept } = snapshot.tokens;
+      const tokens: IntegrationTokens = {
+        ...kept,
+        accessToken,
+        tokenType: "bearer",
+        connectedVia: "oauth",
+        refreshToken: text(renewed.refreshToken) ?? refreshToken,
+        expiresAt,
+      };
+      const stored = await runDb(() =>
+        actor
+          ? updateIntegrationTokensIfUnchanged({
+              workspaceId,
+              userId: actor.userId,
+              providerId,
+              connectionId: snapshot.connectionId as string,
+              previousEncryptedTokens: snapshot.encrypted,
+              tokens,
+              expiresAt: expiresAt ? new Date(expiresAt) : null,
+            })
+          : replaceTokensIfUnchanged({
+              workspaceId,
+              providerId,
+              previousEncrypted: snapshot.encrypted,
+              tokens,
+              expiresAt: expiresAt ? new Date(expiresAt) : null,
+            })
+      );
+      return stored ? accessToken : null;
+    }
+  );
 }

@@ -13,6 +13,7 @@ import {
   updateChatVisibilityById,
 } from "@/lib/db/queries";
 import { runWithCommanderDb } from "@/lib/db/tenant-context";
+import { requireTestValue } from "@/tests/helpers/require-test-value";
 
 const migration = readFileSync(
   "lib/db/migrations/pending/0088_private_chat_sources.sql",
@@ -132,13 +133,17 @@ describe.skipIf(!adminUrl)("concurrent PostgreSQL sharing admissions", () => {
   const database = `privacy_race_${randomUUID().replaceAll("-", "")}`;
   let root: postgres.Sql, client: postgres.Sql;
   beforeAll(async () => {
-    const address = new URL(adminUrl!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(address.hostname))
+    const address = new URL(requireTestValue(adminUrl));
+    if (!["localhost", "127.0.0.1", "[::1]"].includes(address.hostname)) {
       throw new Error("disposable local PostgreSQL required");
-    root = postgres(address.toString(), { max: 1, onnotice: () => {} });
+    }
+    root = postgres(address.toString(), { max: 1, onnotice: () => undefined });
     await root.unsafe(`CREATE DATABASE ${database}`);
-    address.pathname = "/" + database;
-    client = postgres(address.toString(), { max: 3, onnotice: () => {} });
+    address.pathname = `/${database}`;
+    client = postgres(address.toString(), {
+      max: 3,
+      onnotice: () => undefined,
+    });
     await client.unsafe(schema);
     const setup = await client.reserve();
     try {

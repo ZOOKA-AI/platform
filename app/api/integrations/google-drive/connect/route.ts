@@ -1,23 +1,23 @@
 import { NextResponse } from "next/server";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
+import { assertCanConnect } from "@/lib/billing/assert-entitlement";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import {
   createGoogleDriveCodeChallenge,
   createGoogleDriveCodeVerifier,
   createGoogleDriveOAuthState,
   GOOGLE_DRIVE_COOKIE_PATH,
   GOOGLE_DRIVE_STATE_COOKIE,
-  GOOGLE_OAUTH_STATE_TTL_SECONDS,
   GOOGLE_DRIVE_VERIFIER_COOKIE,
+  GOOGLE_OAUTH_STATE_TTL_SECONDS,
 } from "@/lib/integrations/google-drive/oauth-state";
 import { getGoogleDriveOAuthConfig } from "@/lib/integrations/google-drive/server";
 import {
   GOOGLE_CONSENT_SCOPES,
   requestedGoogleConsent,
 } from "@/lib/integrations/google-drive/token-response";
-import { assertCanConnect } from "@/lib/billing/assert-entitlement";
-import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
-import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { rememberReturnTo } from "@/lib/integrations/oauth/return-to";
+import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 
 export async function GET(request: Request) {
   const context = await requireWorkspaceRole("member");
@@ -30,8 +30,14 @@ export async function GET(request: Request) {
     );
   }
 
-  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
-  const entitlements = await getWorkspaceEntitlements(context.organizationId, runDb);
+  const runDb = integrationDbPhases({
+    organizationId: context.organizationId,
+    userId: context.user.id,
+  });
+  const entitlements = await getWorkspaceEntitlements(
+    context.organizationId,
+    runDb
+  );
   /*
    * The billing status and the plan contract must agree before a connector is
    * opened; assertCanConnect is the same rule the marketing page promises.
@@ -57,7 +63,12 @@ export async function GET(request: Request) {
   }
 
   const profile = requestedGoogleConsent(new URL(request.url).searchParams);
-  if (!profile) return NextResponse.json({ error: "Unsupported Google permission selection." }, { status: 400 });
+  if (!profile) {
+    return NextResponse.json(
+      { error: "Unsupported Google permission selection." },
+      { status: 400 }
+    );
+  }
 
   const { nonce, cookie } = await createGoogleDriveOAuthState(
     context.organizationId,

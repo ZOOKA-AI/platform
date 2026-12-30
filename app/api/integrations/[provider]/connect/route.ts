@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { isAppConnectProviderId } from "@/lib/integrations/oauth/app-connect";
 import { startAppConnect } from "@/lib/integrations/oauth/app-connect-routes";
 import {
@@ -16,7 +16,6 @@ import {
   oauthStateCookieName,
 } from "@/lib/integrations/oauth/state";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
-import { integrationDbPhases } from "@/lib/integrations/db-phase";
 
 export async function GET(
   request: Request,
@@ -39,8 +38,14 @@ export async function GET(
     );
   }
 
-  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
-  const entitlements = await getWorkspaceEntitlements(context.organizationId, runDb);
+  const runDb = integrationDbPhases({
+    organizationId: context.organizationId,
+    userId: context.user.id,
+  });
+  const entitlements = await getWorkspaceEntitlements(
+    context.organizationId,
+    runDb
+  );
   if (!entitlements.canConnectIntegrations) {
     return NextResponse.redirect(
       new URL(`/settings/integrations?${provider}=upgrade`, request.url)

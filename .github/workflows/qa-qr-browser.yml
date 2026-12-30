@@ -150,7 +150,7 @@ jobs:
               await img.waitFor({timeout:15000});
               assert.match(await img.getAttribute("src"), /^data:image\/png;base64,/);
               console.log("PASS QR generation is local");
-          
+
               await page.goto(origin + "/workspace/home#workspace-view");
               const navigation = page.waitForResponse(res => new URL(res.url()).pathname === "/workspace/agents" && res.request().isNavigationRequest(), {timeout:15000});
               await page.getByRole("link", { name: "Agent and QR center", exact: true }).click();
@@ -160,7 +160,7 @@ jobs:
               assert.equal(await allowed(), true);
               await scan.waitFor();
               console.log("PASS actual Home panel shortcut loads camera policy in a new document");
-          
+
               await page.evaluate(() => {
                 navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException("Denied", "NotAllowedError"));
               });

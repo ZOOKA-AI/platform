@@ -60,7 +60,11 @@ async function POSTHandler(
   }
 
   const { id } = await context.params;
-  const session = await getSession(callerOrganizationId(caller), id, caller.userId);
+  const session = await getSession(
+    callerOrganizationId(caller),
+    id,
+    caller.userId
+  );
   if (!session || session.ownerId !== caller.userId) {
     return json({ error: "not_found" }, 404);
   }

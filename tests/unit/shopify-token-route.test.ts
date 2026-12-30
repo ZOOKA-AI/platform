@@ -2,7 +2,13 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-const { auth, getWorkspaceForUser, runInTenantPhase, guardedFetch, saveIntegrationConnection } = vi.hoisted(() => ({
+const {
+  auth,
+  getWorkspaceForUser,
+  runInTenantPhase,
+  guardedFetch,
+  saveIntegrationConnection,
+} = vi.hoisted(() => ({
   auth: vi.fn(),
   getWorkspaceForUser: vi.fn(),
   runInTenantPhase: vi.fn(),
@@ -26,7 +32,9 @@ vi.mock("@/lib/saas/entitlements", () => ({
 // Exercise the route's real workspace role resolver and authenticated actor.
 vi.mock("@/app/(auth)/auth", () => ({ auth }));
 vi.mock("@/lib/db/queries", () => ({ getWorkspaceForUser }));
-vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: () => undefined }),
+}));
 vi.mock("@/lib/db/tenant-client", () => ({ runInTenantPhase }));
 
 import { POST } from "@/app/api/integrations/[provider]/token/route";
@@ -79,7 +87,11 @@ test("verifies pasted Shopify credentials using guarded GraphQL and confirms the
     })
   );
   expect(saveIntegrationConnection).toHaveBeenCalledWith(
-    expect.objectContaining({ workspaceId: "org-a", userId: "user-a", providerId: "shopify" })
+    expect.objectContaining({
+      workspaceId: "org-a",
+      userId: "user-a",
+      providerId: "shopify",
+    })
   );
 });
 

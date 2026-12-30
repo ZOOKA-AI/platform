@@ -6,10 +6,30 @@ import { skillBundleNames } from "@/lib/workspace/skills/validation";
 
 export const declaredTaskPayload = z.union([
   namedGithubProbePayload,
-  z.object({ tool: z.literal("github_repo_inspect"), repo: z.string().max(200).regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/), paths: z.array(z.string().max(300)).max(5).optional() }).strict(),
-  z.object({ tool: z.literal("vercel_deployment_inspect"), project: z.string().min(1).max(200).optional() }).strict(),
+  z
+    .object({
+      tool: z.literal("github_repo_inspect"),
+      repo: z
+        .string()
+        .max(200)
+        .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/),
+      paths: z.array(z.string().max(300)).max(5).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      tool: z.literal("vercel_deployment_inspect"),
+      project: z.string().min(1).max(200).optional(),
+    })
+    .strict(),
   z.object({ tool: z.literal("connector_status") }).strict(),
-  z.object({ tool: z.literal("connector_read"), providerId: z.string().min(1).max(100), operationId: z.string().min(1).max(100) }).strict(),
+  z
+    .object({
+      tool: z.literal("connector_read"),
+      providerId: z.string().min(1).max(100),
+      operationId: z.string().min(1).max(100),
+    })
+    .strict(),
   z.object({ tool: z.literal("load_skill"), names: skillBundleNames }).strict(),
 ]);
 

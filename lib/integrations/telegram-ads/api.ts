@@ -1,11 +1,14 @@
 import "server-only";
 
-import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
-
 import {
   getIntegrationTokenBundle,
   markConnectionError,
 } from "@/lib/integrations/catalog";
+import {
+  type IntegrationDbPhase,
+  inCurrentIntegrationScope,
+  integrationActor,
+} from "@/lib/integrations/db-phase";
 
 const BASE = "https://promoteapi.telegram.org";
 
@@ -13,8 +16,7 @@ export const TELEGRAM_ADS_NOT_CONNECTED =
   "Telegram Ads is not connected for this workspace. Connect it from Settings → Integrations with the promoteapi token (ads.telegram.org → API).";
 
 type TelegramResult =
-  | { ok: true; data: Record<string, unknown> }
-  | { ok: false; error: string };
+  { ok: true; data: Record<string, unknown> } | { ok: false; error: string };
 
 async function telegramGet(
   workspaceId: string,
@@ -22,7 +24,13 @@ async function telegramGet(
   params: Record<string, string> = {},
   runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ): Promise<TelegramResult> {
-  const bundle = await runDb(() => getIntegrationTokenBundle(workspaceId, "telegram_ads", integrationActor(runDb, workspaceId)?.userId ?? null));
+  const bundle = await runDb(() =>
+    getIntegrationTokenBundle(
+      workspaceId,
+      "telegram_ads",
+      integrationActor(runDb, workspaceId)?.userId ?? null
+    )
+  );
   const tokens = bundle?.tokens;
   const token =
     tokens && typeof tokens.accessToken === "string" ? tokens.accessToken : "";
@@ -47,7 +55,15 @@ async function telegramGet(
     const payload = text ? (JSON.parse(text) as Record<string, unknown>) : {};
     if (!response.ok) {
       const message = `Telegram Ads returned ${response.status}`;
-      await runDb(() => markConnectionError(workspaceId, "telegram_ads", message, integrationActor(runDb, workspaceId)?.userId ?? null, bundle));
+      await runDb(() =>
+        markConnectionError(
+          workspaceId,
+          "telegram_ads",
+          message,
+          integrationActor(runDb, workspaceId)?.userId ?? null,
+          bundle
+        )
+      );
       return { ok: false, error: message };
     }
     if (payload.ok === false) {
@@ -75,7 +91,10 @@ function asString(value: unknown) {
   return typeof value === "string" ? value : null;
 }
 
-export async function getTelegramAdsAccount(workspaceId: string, runDb: IntegrationDbPhase = inCurrentIntegrationScope) {
+export async function getTelegramAdsAccount(
+  workspaceId: string,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
+) {
   const result = await telegramGet(workspaceId, "getCurrentAccount", {}, runDb);
   if (!result.ok) {
     return result;
@@ -99,10 +118,15 @@ export async function listTelegramAds(
   options: { limit?: number; status?: string } = {},
   runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ) {
-  const result = await telegramGet(workspaceId, "getAdsList", {
-    limit: String(Math.min(Math.max(options.limit ?? 20, 1), 100)),
-    return_target: "true",
-  }, runDb);
+  const result = await telegramGet(
+    workspaceId,
+    "getAdsList",
+    {
+      limit: String(Math.min(Math.max(options.limit ?? 20, 1), 100)),
+      return_target: "true",
+    },
+    runDb
+  );
   if (!result.ok) {
     return result;
   }
@@ -133,11 +157,12 @@ export async function listTelegramAds(
     ok: true as const,
     data: {
       totalCount: asNumber(payload.total_count) ?? ads.length,
-      currency: asString((rows[0] as Record<string, unknown>)?.currency) ?? null,
+      currency:
+        asString((rows[0] as Record<string, unknown>)?.currency) ?? null,
       totals: {
         views,
         clicks,
-        spentBudget: Math.round(spent * 10000) / 10000,
+        spentBudget: Math.round(spent * 10_000) / 10_000,
       },
       ads,
     },

@@ -2,11 +2,11 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import { integrationDbPhases } from "@/lib/integrations/db-phase";
-import { applyReturnTo } from "@/lib/integrations/oauth/return-to";
 import {
   getOAuthStateSecret,
   OAUTH_PROVIDERS,
 } from "@/lib/integrations/oauth/config";
+import { applyReturnTo } from "@/lib/integrations/oauth/return-to";
 import {
   oauthStateCookieName,
   readOAuthState,
@@ -56,13 +56,17 @@ export async function GET(request: Request) {
 
   const context = await requireWorkspaceRole("member");
   if (
-    !context || context.user.type !== "regular" ||
+    !context ||
+    context.user.type !== "regular" ||
     context.organizationId !== verified.organizationId ||
     context.user.id !== verified.userId
   ) {
     return done("error");
   }
-  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
+  const runDb = integrationDbPhases({
+    organizationId: context.organizationId,
+    userId: context.user.id,
+  });
 
   let tokenResponse: Response;
   try {
@@ -131,26 +135,28 @@ export async function GET(request: Request) {
     typeof tokens.scope === "string"
       ? tokens.scope
       : OAUTH_PROVIDERS.x.scopes.join(" ");
-  const stored = await runDb(() => saveOAuthConnection({
-    organizationId: context.organizationId,
-    userId: context.user.id,
-    provider: "x",
-    tokens: {
-      accessToken,
-      ...(typeof tokens.refresh_token === "string"
-        ? { refreshToken: tokens.refresh_token }
-        : {}),
-      ...(typeof tokens.token_type === "string"
-        ? { tokenType: tokens.token_type }
-        : {}),
-      scope,
-    },
-    accountId: account.accountId,
-    accountName: account.accountName,
-    avatarUrl: account.avatarUrl,
-    scopes: scope,
-    tokenExpiresAt,
-  })).catch(() => false);
+  const stored = await runDb(() =>
+    saveOAuthConnection({
+      organizationId: context.organizationId,
+      userId: context.user.id,
+      provider: "x",
+      tokens: {
+        accessToken,
+        ...(typeof tokens.refresh_token === "string"
+          ? { refreshToken: tokens.refresh_token }
+          : {}),
+        ...(typeof tokens.token_type === "string"
+          ? { tokenType: tokens.token_type }
+          : {}),
+        scope,
+      },
+      accountId: account.accountId,
+      accountName: account.accountName,
+      avatarUrl: account.avatarUrl,
+      scopes: scope,
+      tokenExpiresAt,
+    })
+  ).catch(() => false);
   if (!stored) {
     return done("storage_failed");
   }

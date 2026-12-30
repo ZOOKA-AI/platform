@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { and, eq, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { agentTask, browserSession, organizationMember } from "@/lib/db/schema";
 import { isUuid } from "@/lib/db/tenant";
 
@@ -9,18 +9,22 @@ export function browserOwnerPredicate(
   organizationId: string,
   ownerId: string
 ): SQL {
-  if (!isUuid(organizationId) || !isUuid(ownerId)) return sql`false`;
-  return and(
-    eq(browserSession.organizationId, organizationId),
-    eq(browserSession.ownerId, ownerId),
-    sql`exists (select 1 from ${organizationMember}
+  if (!isUuid(organizationId) || !isUuid(ownerId)) {
+    return sql`false`;
+  }
+  return (
+    and(
+      eq(browserSession.organizationId, organizationId),
+      eq(browserSession.ownerId, ownerId),
+      sql`exists (select 1 from ${organizationMember}
       where ${organizationMember.organizationId}::text = ${organizationId}
         and ${organizationMember.userId}::text = ${ownerId})`,
-    sql`(${browserSession.taskId} is null or exists (select 1 from ${agentTask}
+      sql`(${browserSession.taskId} is null or exists (select 1 from ${agentTask}
       where ${agentTask.id} = ${browserSession.taskId}
         and ${agentTask.organizationId} = ${organizationId}
         and ${agentTask.actorUserId}::text = ${ownerId}))`
-  )!;
+    ) ?? sql`false`
+  );
 }
 
 export function ownedBrowserSessionReference(

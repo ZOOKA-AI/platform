@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { sourceOutcome } from "@/lib/orphans/source-outcome";
 import { ORPHANS_TOOLS } from "@/lib/ai/orphans-planner";
 import { verifiedSourceInput } from "@/lib/ai/tools/verified-sources";
+import { sourceOutcome } from "@/lib/orphans/source-outcome";
 
 export const scopedToolName = z.enum(ORPHANS_TOOLS);
 const envelope = {
@@ -12,7 +12,7 @@ export const orphansRequest = z.discriminatedUnion("action", [
   z.strictObject({
     ...envelope,
     action: z.literal("message"),
-    text: z.string().trim().min(1).max(4_000),
+    text: z.string().trim().min(1).max(4000),
   }),
   z.strictObject({
     ...envelope,
@@ -51,46 +51,55 @@ export function publicHistory(events: EventRecord[]) {
   for (const e of events) {
     if (e.type === "source_outcome") {
       const parsed = sourceOutcome.safeParse(e);
-      if (parsed.success) visible.push(parsed.data);
+      if (parsed.success) {
+        visible.push(parsed.data);
+      }
       continue;
     }
     if (
       ["source", "result", "text", "user"].includes(String(e.type)) ||
       (e.type === "approval" && !decided.has(e.approvalId))
-    )
+    ) {
       visible.push(e);
-    else if (e.type === "execution_unconfirmed" && !settled.has(e.approvalId))
+    } else if (
+      e.type === "execution_unconfirmed" &&
+      !settled.has(e.approvalId)
+    ) {
       visible.push({
         type: "text",
         approvalId: e.approvalId,
         text: "اعتُمد الإجراء ولم تُثبت نتيجته بعد. راجع السجل قبل إعادة المحاولة.",
       });
-    else if (e.type === "decided" && e.approved === false)
+    } else if (e.type === "decided" && e.approved === false) {
       visible.push({
         type: "text",
         approvalId: e.approvalId,
         text: "ألغيتَ طلب التنفيذ.",
       });
-    else if (e.type === "error" && e.approvalId)
+    } else if (e.type === "error" && e.approvalId) {
       visible.push({
         type: "text",
         approvalId: e.approvalId,
         text: "تعذر التحقق من تنفيذ الإجراء.",
       });
+    }
   }
   return visible;
 }
 
 export async function readOrphansBody(request: Request) {
-  if (!request.body || Number(request.headers.get("content-length")) > 24_576)
+  if (!request.body || Number(request.headers.get("content-length")) > 24_576) {
     return null;
+  }
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let length = 0;
   try {
-    for (;;) {
+    while (true) {
       const { value, done } = await reader.read();
-      if (done) break;
+      if (done) {
+        break;
+      }
       length += value.byteLength;
       if (length > 24_576) {
         await reader.cancel();

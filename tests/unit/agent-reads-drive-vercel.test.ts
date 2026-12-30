@@ -139,7 +139,9 @@ describe("listVercelProjects", () => {
         "@/lib/ai/tools/connectors"
       );
       const fetchImpl = vi.fn(async () => new Response(body, { status: 200 }));
-      expect(await listVercelProjectsFor("org-1", 5, fetchImpl, runDb)).toMatchObject({
+      expect(
+        await listVercelProjectsFor("org-1", 5, fetchImpl, runDb)
+      ).toMatchObject({
         ok: false,
         providerId: "vercel",
         code: "provider_error",
@@ -155,7 +157,9 @@ describe("listVercelProjects", () => {
     });
     const { listVercelProjectsFor } = await import("@/lib/ai/tools/connectors");
     const fetchImpl = vi.fn(async () => Response.json({ projects: [] }));
-    expect(await listVercelProjectsFor("org-1", 5, fetchImpl, runDb)).toMatchObject({
+    expect(
+      await listVercelProjectsFor("org-1", 5, fetchImpl, runDb)
+    ).toMatchObject({
       ok: true,
       projects: [],
     });
@@ -167,7 +171,9 @@ describe("listVercelProjects", () => {
     const fetchImpl = vi.fn(
       async () => new Response("{}", { status: 403 })
     ) as unknown as typeof fetch;
-    expect(await listVercelProjectsFor("org-1", 5, fetchImpl, runDb)).toMatchObject({
+    expect(
+      await listVercelProjectsFor("org-1", 5, fetchImpl, runDb)
+    ).toMatchObject({
       ok: false,
       code: "unauthorized",
       httpStatus: 403,

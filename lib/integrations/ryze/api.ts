@@ -71,7 +71,9 @@ async function ryzeSession(
     });
     if (response.status === 400 || response.status === 401) {
       const message = "Ryze rejected the refresh token";
-      await runDb(() => markConnectionError(workspaceId, "ryze", message, actor.userId, bundle));
+      await runDb(() =>
+        markConnectionError(workspaceId, "ryze", message, actor.userId, bundle)
+      );
       return { ok: false, error: message };
     }
     if (!response.ok) {
@@ -118,11 +120,20 @@ async function ryzeSession(
 }
 
 /** Exchange only this workspace's existing Ryze credential. Never expose the refresh token to adapters. */
-export async function getRyzeMcpAccessToken(workspaceId: string, runDb: IntegrationDbPhase) {
+export async function getRyzeMcpAccessToken(
+  workspaceId: string,
+  runDb: IntegrationDbPhase
+) {
   const session = await ryzeSession(workspaceId, runDb);
-  if (session.ok) return { ok: true, token: session.data.accessToken } as const;
-  if (session.error === RYZE_NOT_CONNECTED) return { ok: false, code: "not_connected" } as const;
-  if (session.error === "Ryze rejected the refresh token") return { ok: false, code: "reauthorization_required" } as const;
+  if (session.ok) {
+    return { ok: true, token: session.data.accessToken } as const;
+  }
+  if (session.error === RYZE_NOT_CONNECTED) {
+    return { ok: false, code: "not_connected" } as const;
+  }
+  if (session.error === "Ryze rejected the refresh token") {
+    return { ok: false, code: "reauthorization_required" } as const;
+  }
   return { ok: false, code: "mcp_unavailable" } as const;
 }
 

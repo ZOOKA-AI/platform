@@ -6,12 +6,13 @@ import {
   type OrphansTranscriptItem,
   streamOrphansReply,
 } from "@/components/orphans/assistant";
-import { getPlatformOrphansBinding } from "@/lib/orphans/bridge-binding";
 import { SourceCard, sourceRecord } from "@/components/orphans/source-card";
+import { getPlatformOrphansBinding } from "@/lib/orphans/bridge-binding";
 import {
   requestOrphans,
   trustedOrphansParent,
 } from "@/lib/orphans/widget-transport";
+import { requireTestValue } from "@/tests/helpers/require-test-value";
 
 const record = {
   provider: "hadeethenc",
@@ -20,7 +21,7 @@ const record = {
   language: "en",
   exactText: true,
   title: "Fixture",
-  text: "start\n" + "A ".repeat(700) + "<script>end</script>",
+  text: `start\n${"A ".repeat(700)}<script>end</script>`,
   originalText: "نصّ\n  كامل",
   footnotes: "Complete footnote",
   metadata: { interpretation: "All notes" },
@@ -62,8 +63,9 @@ describe("private Zekr assistant presentation", () => {
       record.sourceUrl,
       record.attribution.publisher,
       record.attribution.translator,
-    ])
+    ]) {
       expect(html).toContain(expected);
+    }
     expect(html).not.toContain("<script>");
     expect(html).toContain('translate="no"');
     expect(html).toContain("whitespace-pre-wrap");
@@ -73,10 +75,11 @@ describe("private Zekr assistant presentation", () => {
       "https://example.test",
       "http://hadeethenc.com",
       "https://example.test@hadeethenc.com",
-    ])
+    ]) {
       expect(
         sourceRecord.safeParse({ ...record, sourceUrl: url }).success
       ).toBe(false);
+    }
   });
   it("renders an identical Arabic hadith once and keeps every distinct original and translated character", () => {
     const arabic = "حديثٌ مضبوطًـ\n بسطر ثانٍ";
@@ -101,8 +104,9 @@ describe("private Zekr assistant presentation", () => {
       record.attribution.translator,
       record.footnotes,
       record.metadata.interpretation,
-    ])
+    ]) {
       expect(single).toContain(field);
+    }
     const changed = arabic.replace("ض", "ص");
     const distinct = html(changed);
     expect(distinct).toContain(arabic);
@@ -125,7 +129,7 @@ describe("private Zekr assistant presentation", () => {
       })
     );
     vi.stubGlobal("document", {
-      referrer: binding.portalOrigin + "/OrphansService",
+      referrer: `${binding.portalOrigin}/OrphansService`,
     });
     let visible: OrphansTranscriptItem[] = [];
     const run = (command: Parameters<typeof streamOrphansReply>[1]) =>
@@ -137,12 +141,14 @@ describe("private Zekr assistant presentation", () => {
         (update) => {
           visible = update(visible);
         },
-        () => {}
+        () => undefined
       );
     const stream = (events: unknown[], ok = true) => {
-      const id = parent.postMessage.mock.calls.findLast(
-        ([msg]) => msg.type === "zooka:orphans:request"
-      )![0].id;
+      const id = requireTestValue(
+        parent.postMessage.mock.calls.findLast(
+          ([msg]) => msg.type === "zooka:orphans:request"
+        )
+      )[0].id;
       const post = (msg: unknown) =>
         browser.dispatchEvent(
           Object.assign(new Event("message"), {
@@ -154,9 +160,11 @@ describe("private Zekr assistant presentation", () => {
       post({
         id,
         type: "zooka:orphans:chunk",
-        chunk: events.map((e) => JSON.stringify(e)).join("\n") + "\n",
+        chunk: `${events.map((e) => JSON.stringify(e)).join("\n")}\n`,
       });
-      if (ok) post({ id, type: "zooka:orphans:response", result: "ok" });
+      if (ok) {
+        post({ id, type: "zooka:orphans:response", result: "ok" });
+      }
     };
     const verified = { type: "source", record };
     const message = run({ action: "message", text: "أظهر النصوص" });
@@ -209,7 +217,7 @@ describe("private Zekr assistant presentation", () => {
     vi.stubGlobal("window", sdkWindow);
     vi.stubGlobal("document", { referrer: "https://not-zekr.example/" });
     expect(trustedOrphansParent(binding)).toBeNull();
-    vi.stubGlobal("document", { referrer: origin + "/OrphansService" });
+    vi.stubGlobal("document", { referrer: `${origin}/OrphansService` });
     expect(trustedOrphansParent(binding)).toBe(origin);
     const evidence: unknown[] = [];
     const call = requestOrphans(
@@ -274,6 +282,6 @@ it("requires a matched pair of exact Preview origins and its own Vercel binding"
     })
   ).toBeNull();
   expect(
-    binding({ ...env, ORPHANS_AGENT_PREVIEW_ZEKR_ORIGIN: portalOrigin + "/" })
+    binding({ ...env, ORPHANS_AGENT_PREVIEW_ZEKR_ORIGIN: `${portalOrigin}/` })
   ).toBeNull();
 });

@@ -20,9 +20,23 @@ const { catalog, refresh } = vi.hoisted(() => ({
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/integrations/catalog", () => ({
   ...catalog,
-  getIntegrationTokenBundle: async (workspaceId: string, providerId: string, userId: string) => {
-    const tokens = await catalog.getIntegrationTokens(workspaceId, providerId, userId);
-    return tokens ? { tokens, connectionId: "synthetic-connection", encryptedTokens: "synthetic-ciphertext" } : null;
+  getIntegrationTokenBundle: async (
+    workspaceId: string,
+    providerId: string,
+    userId: string
+  ) => {
+    const tokens = await catalog.getIntegrationTokens(
+      workspaceId,
+      providerId,
+      userId
+    );
+    return tokens
+      ? {
+          tokens,
+          connectionId: "synthetic-connection",
+          encryptedTokens: "synthetic-ciphertext",
+        }
+      : null;
   },
 }));
 vi.mock("@/lib/integrations/connectors/token-refresh", () => refresh);

@@ -68,7 +68,9 @@ describe("stored WhatsApp status", () => {
     const encrypted = encryptTokens({ accessToken: secret });
     setStoredCredential(encrypted);
     const stored = await listWorkspaceIntegrations("workspace-a", "user-a");
-    const detail = (await getConnectorDetails("workspace-a", "user-a")).get("whatsapp");
+    const detail = (await getConnectorDetails("workspace-a", "user-a")).get(
+      "whatsapp"
+    );
     for (const item of [stored[0], detail]) {
       expect(item).toMatchObject({
         status: "error",
@@ -77,9 +79,9 @@ describe("stored WhatsApp status", () => {
       expect(JSON.stringify(item)).not.toContain(secret);
       expect(JSON.stringify(item)).not.toContain(encrypted);
     }
-    expect(await hasIntegrationAccessToken("workspace-a", "whatsapp", "user-a")).toBe(
-      false
-    );
+    expect(
+      await hasIntegrationAccessToken("workspace-a", "whatsapp", "user-a")
+    ).toBe(false);
     for (const result of [await status(), await status()]) {
       expect(result.connected.has("whatsapp")).toBe(false);
       expect(result.needsReconnect.has("whatsapp")).toBe(true);

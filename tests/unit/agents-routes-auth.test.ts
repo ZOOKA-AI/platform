@@ -190,7 +190,11 @@ test("an approval request needs a reason and lands pending the owner", async () 
   const body = await ok.json();
   assert.equal(body.status, "pending_owner_decision");
   assert.equal(body.approval.id, "approval-1");
-  assert.equal(h.getTask.mock.calls[0][0].viewerUserId, null, "an agent key may request approval only for visible operational tasks");
+  assert.equal(
+    h.getTask.mock.calls[0][0].viewerUserId,
+    null,
+    "an agent key may request approval only for visible operational tasks"
+  );
   assert.equal(
     h.requestApproval.mock.calls[0][1].taskId,
     "3f1c2b4a-5d6e-4f70-8a91-0b2c3d4e5f60"
@@ -201,7 +205,12 @@ test("an agent key cannot request approval for another person's task", async () 
   h.authenticateAgent.mockResolvedValue(agent);
   h.hasScope.mockReturnValue(true);
   h.getTask.mockResolvedValue(null);
-  const response = await approvalPOST(req({ reason: "read account", taskId: "3f1c2b4a-5d6e-4f70-8a91-0b2c3d4e5f60" }));
+  const response = await approvalPOST(
+    req({
+      reason: "read account",
+      taskId: "3f1c2b4a-5d6e-4f70-8a91-0b2c3d4e5f60",
+    })
+  );
   assert.equal(response.status, 404);
   assert.equal(h.requestApproval.mock.calls.length, 0);
 });

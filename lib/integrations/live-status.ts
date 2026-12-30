@@ -8,6 +8,7 @@ import {
 import {
   type IntegrationDbPhase,
   inCurrentIntegrationScope,
+  integrationActor,
 } from "@/lib/integrations/db-phase";
 import { getGoogleConnectionHealth } from "@/lib/integrations/google-drive/server";
 import { isN8nConnected } from "@/lib/integrations/n8n/store";
@@ -16,9 +17,10 @@ import {
   OAUTH_PROVIDERS,
 } from "@/lib/integrations/oauth/config";
 import { getOAuthConnection } from "@/lib/integrations/oauth/store";
-import { getTiktokAccess } from "@/lib/integrations/tiktok/store";
-import { getTiktokConnectionView } from "@/lib/integrations/tiktok/store";
-import { integrationActor } from "@/lib/integrations/db-phase";
+import {
+  getTiktokAccess,
+  getTiktokConnectionView,
+} from "@/lib/integrations/tiktok/store";
 
 const GOOGLE_PROVIDERS = ["google_drive", "gmail", "google_calendar"];
 
@@ -59,13 +61,23 @@ export async function getLiveIntegrationStatus(
     return { connected, needsReconnect, invalidCredentials, hasGoogleGrant };
   }
 
-  const tiktok = await runDb(() => getTiktokConnectionView(organizationId, actor.userId));
+  const tiktok = await runDb(() =>
+    getTiktokConnectionView(organizationId, actor.userId)
+  );
   if (tiktok.connected) {
-    const access = await getTiktokAccess(organizationId, actor.userId, runDb).catch(() => null);
+    const access = await getTiktokAccess(
+      organizationId,
+      actor.userId,
+      runDb
+    ).catch(() => null);
     (access ? connected : needsReconnect).add("tiktok");
   }
 
-  if (await runDb(() => isN8nConnected(organizationId, actor.userId)).catch(() => false)) {
+  if (
+    await runDb(() => isN8nConnected(organizationId, actor.userId)).catch(
+      () => false
+    )
+  ) {
     connected.add("n8n");
   }
 
@@ -83,7 +95,12 @@ export async function getLiveIntegrationStatus(
 
   let stored: Awaited<ReturnType<typeof listWorkspaceIntegrations>> = [];
   try {
-    stored = await runDb(() => listWorkspaceIntegrations(organizationId, integrationActor(runDb, organizationId)?.userId ?? null));
+    stored = await runDb(() =>
+      listWorkspaceIntegrations(
+        organizationId,
+        integrationActor(runDb, organizationId)?.userId ?? null
+      )
+    );
   } catch {
     stored = [];
   }
@@ -95,10 +112,14 @@ export async function getLiveIntegrationStatus(
           return;
         }
         if (item.providerId === "n8n") {
-          if (!connected.has("n8n")) needsReconnect.add("n8n");
+          if (!connected.has("n8n")) {
+            needsReconnect.add("n8n");
+          }
           return;
         }
-        if (item.providerId === "tiktok" && tiktok.connected) return;
+        if (item.providerId === "tiktok" && tiktok.connected) {
+          return;
+        }
         if (isOAuthProviderId(item.providerId)) {
           // The catalog row alone is not proof: confirm the live OAuth record.
           const connection = await getOAuthConnection(

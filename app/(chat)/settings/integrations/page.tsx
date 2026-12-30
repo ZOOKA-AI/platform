@@ -2,22 +2,22 @@ import { ArrowLeft, ExternalLink, Settings2 } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ConnectorLogo } from "@/components/connector-logo";
 import { ConnectorAccessNotice } from "@/components/connector-access-notice";
-import { ConnectorReturnToChat } from "@/components/connector-return-to-chat";
+import { ConnectorLogo } from "@/components/connector-logo";
 import { ConnectorProbeButton } from "@/components/connector-probe-button";
+import { ConnectorReturnToChat } from "@/components/connector-return-to-chat";
 import { GoogleDriveConnectionControl } from "@/components/google-drive-connection-control";
 import { GoogleWorkspaceConsentNotice } from "@/components/google-workspace-consent-notice";
 import { N8nConnectionControl } from "@/components/n8n-connection-control";
 import { OAuthConnectionControl } from "@/components/oauth-connection-control";
 import { SmartConnectCenter } from "@/components/smart-connect/smart-connect-center";
 import { TokenConnectionControl } from "@/components/token-connection-control";
-import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { withTenantPage } from "@/lib/db/request-tenant";
+import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
 import { getConnectorDetails } from "@/lib/integrations/connectors/detail";
 import { CONNECTOR_SPECS } from "@/lib/integrations/connectors/registry";
 import { CONNECTOR_TOKEN_PROVIDERS } from "@/lib/integrations/connectors/token-specs";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { getGoogleDriveCallbackFeedback } from "@/lib/integrations/google-drive/callback-feedback";
 import { isGoogleDriveConfigured } from "@/lib/integrations/google-drive/server";
 import { getLiveIntegrationStatus } from "@/lib/integrations/live-status";
@@ -27,11 +27,11 @@ import {
   type IntegrationProvider,
   PROVIDER_CATEGORIES,
 } from "@/lib/integrations/providers";
-import { connectorSettingsHref } from "@/lib/integrations/settings-link";
+import {
+  connectorSettingsHref,
+  safeReturnPath,
+} from "@/lib/integrations/settings-link";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
-import { requireWorkspaceRole } from "@/lib/auth/workspace";
-import { integrationDbPhases } from "@/lib/integrations/db-phase";
-import { safeReturnPath } from "@/lib/integrations/settings-link";
 
 export const metadata: Metadata = {
   title: "Integrations",
@@ -362,9 +362,20 @@ export default async function IntegrationsPage({
         </header>
       )}
 
-      {focusedProvider && <ConnectorAccessNotice lang={lang} showUpgrade={!entitlements.isPaid && context.user.type === "regular"} />}
+      {focusedProvider && (
+        <ConnectorAccessNotice
+          lang={lang}
+          showUpgrade={!entitlements.isPaid && context.user.type === "regular"}
+        />
+      )}
 
-      {focusedId && returnTo && <ConnectorReturnToChat returnTo={returnTo} providerId={advanced === "ryze" ? "ryze" : focusedId} lang={lang} />}
+      {focusedId && returnTo && (
+        <ConnectorReturnToChat
+          lang={lang}
+          providerId={advanced === "ryze" ? "ryze" : focusedId}
+          returnTo={returnTo}
+        />
+      )}
 
       {feedback && (
         <p

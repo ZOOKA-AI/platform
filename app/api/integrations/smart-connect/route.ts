@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { PANEL_PROVIDERS, safeReturnPath } from "@/lib/agent/connector-status";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
-import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { CONNECTOR_SPECS } from "@/lib/integrations/connectors/registry";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { executableProviders } from "@/lib/integrations/executable";
 import { isGoogleDriveConfigured } from "@/lib/integrations/google-drive/server";
 import { getLiveIntegrationStatus } from "@/lib/integrations/live-status";

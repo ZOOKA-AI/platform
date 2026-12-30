@@ -51,7 +51,8 @@ describe("Google OAuth privacy disclosures", () => {
       mailboxCounts: "mailbox message and thread counts",
       providerRevocation: "attempts to revoke the grant",
       chatHistory: "in your chat history after disconnection",
-      calendarGrant: "viewing, creating, editing, and deleting events across your calendars",
+      calendarGrant:
+        "viewing, creating, editing, and deleting events across your calendars",
       calendarTools: "ZOOKA’s current Calendar tools",
       toolResults: "Chat or Agent uses",
     },

@@ -28,20 +28,26 @@ beforeEach(() => {
       : { ok: false, code: "not_connected" }
   );
   mock.fetch.mockImplementation(async (url, init, guard) => {
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
     expect(url).toBe("https://mcp.example/rpc");
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
     expect(guard).toEqual({ maxHops: 0 });
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
     expect(new Headers(init.headers).get("authorization")).toBe(
       "Bearer fixture-workspace-token"
     );
-    if (init.method === "GET") return new Response(null, { status: 405 });
+    if (init.method === "GET") {
+      return new Response(null, { status: 405 });
+    }
     if (init.method === "DELETE") {
+      // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
       expect(new Headers(init.headers).get("mcp-session-id")).toBe(
         "fixture-session"
       );
       return new Response(null, { status: 204 });
     }
     const message = JSON.parse(String(init.body));
-    let result;
+    let result: Record<string, unknown>;
     if (message.method === "initialize") {
       result = {
         protocolVersion: message.params.protocolVersion,
@@ -58,6 +64,7 @@ beforeEach(() => {
         ].map((name) => ({ name, inputSchema: { type: "object" } })),
       };
     } else if (message.method === "tools/call") {
+      // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
       expect(message.params).toEqual({
         name: "google_ads__listAccessibleCustomers",
         arguments: {},

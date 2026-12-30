@@ -138,7 +138,9 @@ export function closeHistoricalApprovalParts(
   }
   // The AI SDK resumes approvals only from the final tool message. A sibling
   // result or later text step must not strand the selected, authorized call.
-  if (resumed) history.push({ type: "step-start" }, resumed);
+  if (resumed) {
+    history.push({ type: "step-start" }, resumed);
+  }
   return history;
 }
 

@@ -17,7 +17,10 @@ async function GETHandler(request: Request) {
   }
   const organizationId = callerOrganizationId(caller);
   const [status, activity] = await Promise.all([
-    commandCenterStatus(organizationId, caller.kind === "owner" ? caller.userId : null),
+    commandCenterStatus(
+      organizationId,
+      caller.kind === "owner" ? caller.userId : null
+    ),
     recentAgentActivity(organizationId),
   ]);
   return json({ ...status, recent: activity });

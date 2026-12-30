@@ -1,4 +1,4 @@
-import { createElement, type ComponentProps } from "react";
+import { type ComponentProps, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { PlatformToolPart } from "@/components/agent/platform-tool-part";
@@ -160,14 +160,17 @@ describe("workspace tools in chat", () => {
     for (const lang of ["en", "ar"] as const) {
       const html = render({ name, part, lang, approvalExpired: true });
       expect(html).toContain(
-        lang === "ar" ? "انتهت صلاحية طلب الموافقة" : "This approval request expired"
+        lang === "ar"
+          ? "انتهت صلاحية طلب الموافقة"
+          : "This approval request expired"
       );
       expect(html).toContain("Design / تصميم");
       expect(html).not.toContain("<button");
     }
     expect(render({ name, part })).toContain("Approve and run");
-    expect(render({ name, part: { ...part, input: {} }, approvalExpired: true }))
-      .toContain("This approval request expired");
+    expect(
+      render({ name, part: { ...part, input: {} }, approvalExpired: true })
+    ).toContain("This approval request expired");
   });
   it("reveals the workflow version to approve, redacts sensitive inputs, and distinguishes accepted from completed", () => {
     const name = "trigger_n8n_workflow";
@@ -183,7 +186,7 @@ describe("workspace tools in chat", () => {
             region: "Dubai",
             apiKey: "sensitivevalue",
             recipient: "fixture@example.invalid",
-            message: "a".repeat(300) + "final words",
+            message: `${"a".repeat(300)}final words`,
             channel: "email",
             subject: "Fixture message",
           },
@@ -199,8 +202,9 @@ describe("workspace tools in chat", () => {
       "final words",
       "email",
       "Fixture message",
-    ])
+    ]) {
       expect(html).toContain(detail);
+    }
     const accepted = render({
       name,
       part: {

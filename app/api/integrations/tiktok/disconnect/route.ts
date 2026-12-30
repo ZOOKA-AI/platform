@@ -16,13 +16,19 @@ export async function POST() {
   if (!context || context.user.type !== "regular") {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
-  const access = await getTiktokAccess(context.organizationId, context.user.id, runDb);
-  const revoked = access ? await revokeToken(access.accessToken) : false;
-  const removed = await runDb(() => deleteTiktokConnection(
+  const runDb = integrationDbPhases({
+    organizationId: context.organizationId,
+    userId: context.user.id,
+  });
+  const access = await getTiktokAccess(
     context.organizationId,
-    context.user.id
-  ));
+    context.user.id,
+    runDb
+  );
+  const revoked = access ? await revokeToken(access.accessToken) : false;
+  const removed = await runDb(() =>
+    deleteTiktokConnection(context.organizationId, context.user.id)
+  );
   if (!removed) {
     return NextResponse.json({ error: "disconnect_failed" }, { status: 503 });
   }

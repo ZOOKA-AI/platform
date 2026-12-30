@@ -17,9 +17,15 @@ import { renewProviderToken } from "@/lib/integrations/connectors/token-refresh"
 import {
   type IntegrationDbPhase,
   inCurrentIntegrationScope,
+  integrationActor,
 } from "@/lib/integrations/db-phase";
 import { getFreshGitHubOAuthToken } from "@/lib/integrations/github/token-refresh";
 import { getGoogleDriveAccessToken } from "@/lib/integrations/google-drive/server";
+import {
+  GOOGLE_CALENDAR_SCOPE,
+  GOOGLE_DRIVE_SCOPE,
+  GOOGLE_GMAIL_SCOPE,
+} from "@/lib/integrations/google-drive/token-response";
 import { validateN8nCredentials } from "@/lib/integrations/n8n/server";
 import { getN8nCredentials } from "@/lib/integrations/n8n/store";
 import {
@@ -29,18 +35,16 @@ import {
 } from "@/lib/integrations/oauth/config";
 import { getOAuthAccessToken } from "@/lib/integrations/oauth/store";
 import { listGoogleAdsCustomers } from "@/lib/integrations/ryze/api";
+import { fetchAccount as fetchTiktokAccount } from "@/lib/integrations/tiktok/api";
+import {
+  getTiktokAccess,
+  getTiktokConnectionView,
+} from "@/lib/integrations/tiktok/store";
 import {
   isTokenProviderId,
   TOKEN_PROVIDERS,
 } from "@/lib/integrations/token-providers";
 import { guardedFetch } from "@/lib/studio/outbound-guard";
-import { GOOGLE_CALENDAR_SCOPE } from "@/lib/integrations/google-drive/token-response";
-import { GOOGLE_DRIVE_SCOPE } from "@/lib/integrations/google-drive/token-response";
-import { GOOGLE_GMAIL_SCOPE } from "@/lib/integrations/google-drive/token-response";
-import { fetchAccount as fetchTiktokAccount } from "@/lib/integrations/tiktok/api";
-import { getTiktokAccess } from "@/lib/integrations/tiktok/store";
-import { getTiktokConnectionView } from "@/lib/integrations/tiktok/store";
-import { integrationActor } from "@/lib/integrations/db-phase";
 
 /**
  * One real call per integration, and the honest answer that comes back.
@@ -279,7 +283,11 @@ async function probeGoogle(
 ): Promise<ProbeResult> {
   const live = GOOGLE_LIVE_READ[providerId];
   const outcome = await timed(async (signal) => {
-    const token = await getGoogleDriveAccessToken(workspaceId, runDb, live.scope);
+    const token = await getGoogleDriveAccessToken(
+      workspaceId,
+      runDb,
+      live.scope
+    );
     if (!token) {
       return null;
     }
@@ -339,7 +347,12 @@ async function probeGoogle(
   let account = live.account(body);
   if (!account) {
     try {
-      const rows = await runDb(() => listWorkspaceIntegrations(workspaceId, integrationActor(runDb, workspaceId)?.userId ?? null));
+      const rows = await runDb(() =>
+        listWorkspaceIntegrations(
+          workspaceId,
+          integrationActor(runDb, workspaceId)?.userId ?? null
+        )
+      );
       const row = rows.find((item) => item.providerId === providerId);
       account = row?.accountEmail ?? row?.displayName ?? null;
     } catch {
@@ -378,12 +391,28 @@ async function probeOAuth(
       ? ((await getFreshGitHubOAuthToken(workspaceId, runDb).catch(
           () => null
         )) ??
-        (await runDb(() => getOAuthAccessToken(workspaceId, definition.id, integrationActor(runDb, workspaceId)?.userId ?? null))))
-      : await runDb(() => getOAuthAccessToken(workspaceId, definition.id, integrationActor(runDb, workspaceId)?.userId ?? null)));
+        (await runDb(() =>
+          getOAuthAccessToken(
+            workspaceId,
+            definition.id,
+            integrationActor(runDb, workspaceId)?.userId ?? null
+          )
+        )))
+      : await runDb(() =>
+          getOAuthAccessToken(
+            workspaceId,
+            definition.id,
+            integrationActor(runDb, workspaceId)?.userId ?? null
+          )
+        ));
   let credentialSource: "oauth" | "workspace" = "oauth";
   if (!token) {
     const stored = await runDb(() =>
-      getIntegrationTokens(workspaceId, providerId, integrationActor(runDb, workspaceId)?.userId ?? null)
+      getIntegrationTokens(
+        workspaceId,
+        providerId,
+        integrationActor(runDb, workspaceId)?.userId ?? null
+      )
     ).catch(() => null);
     const raw =
       typeof stored?.accessToken === "string" ? stored.accessToken : "";
@@ -514,7 +543,11 @@ async function probeToken(
   const definition =
     TOKEN_PROVIDERS[providerId as keyof typeof TOKEN_PROVIDERS];
   const tokens = await runDb(() =>
-    getIntegrationTokens(workspaceId, providerId, integrationActor(runDb, workspaceId)?.userId ?? null)
+    getIntegrationTokens(
+      workspaceId,
+      providerId,
+      integrationActor(runDb, workspaceId)?.userId ?? null
+    )
   );
   const raw = typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
   if (!raw) {
@@ -702,7 +735,10 @@ async function probeN8n(
   runDb: IntegrationDbPhase
 ): Promise<ProbeResult> {
   const credentials = await runDb(() =>
-    getN8nCredentials(workspaceId, integrationActor(runDb, workspaceId)?.userId ?? null)
+    getN8nCredentials(
+      workspaceId,
+      integrationActor(runDb, workspaceId)?.userId ?? null
+    )
   );
   if (!credentials) {
     return failure(
@@ -864,19 +900,58 @@ export async function probeIntegration(input: {
   const providerId = resolveProviderId(input.providerId);
   const actor = integrationActor(runDb, workspaceId);
   if (!actor || (input.userId && input.userId !== actor.userId)) {
-    if (input.allowPlatform && providerId === "stripe") return probeStripePlatform(providerId);
-    return failure(providerId, "not_connected", "No personal connection for the authenticated user.", 0);
+    if (input.allowPlatform && providerId === "stripe") {
+      return probeStripePlatform(providerId);
+    }
+    return failure(
+      providerId,
+      "not_connected",
+      "No personal connection for the authenticated user.",
+      0
+    );
   }
 
   if (providerId === "tiktok") {
-    const connection = await runDb(() => getTiktokConnectionView(workspaceId, actor.userId));
+    const connection = await runDb(() =>
+      getTiktokConnectionView(workspaceId, actor.userId)
+    );
     if (connection.connected) {
       const access = await getTiktokAccess(workspaceId, actor.userId, runDb);
-      if (!access) return failure(providerId, "unauthorized", "Reconnect your TikTok account.", 0);
-      const outcome = await timed(async () => fetchTiktokAccount(access.accessToken));
-      if ("error" in outcome) return failure(providerId, outcome.timedOut ? "timeout" : "network_error", outcome.error, outcome.latencyMs);
-      if (!outcome.value.ok) return failure(providerId, "provider_error", outcome.value.error, outcome.latencyMs);
-      return verified({ providerId, account: outcome.value.value.displayName, detail: { accountId: outcome.value.value.openId }, latencyMs: outcome.latencyMs, checkedAt: nowIso(), httpStatus: 200 });
+      if (!access) {
+        return failure(
+          providerId,
+          "unauthorized",
+          "Reconnect your TikTok account.",
+          0
+        );
+      }
+      const outcome = await timed(async () =>
+        fetchTiktokAccount(access.accessToken)
+      );
+      if ("error" in outcome) {
+        return failure(
+          providerId,
+          outcome.timedOut ? "timeout" : "network_error",
+          outcome.error,
+          outcome.latencyMs
+        );
+      }
+      if (!outcome.value.ok) {
+        return failure(
+          providerId,
+          "provider_error",
+          outcome.value.error,
+          outcome.latencyMs
+        );
+      }
+      return verified({
+        providerId,
+        account: outcome.value.value.displayName,
+        detail: { accountId: outcome.value.value.openId },
+        latencyMs: outcome.latencyMs,
+        checkedAt: nowIso(),
+        httpStatus: 200,
+      });
     }
   }
 
@@ -884,7 +959,11 @@ export async function probeIntegration(input: {
   // the OAuth grant when present, as its account is the one the card shows.
   if (providerId === "x") {
     const token = await runDb(() =>
-      getOAuthAccessToken(workspaceId, providerId, integrationActor(runDb, workspaceId)?.userId ?? null)
+      getOAuthAccessToken(
+        workspaceId,
+        providerId,
+        integrationActor(runDb, workspaceId)?.userId ?? null
+      )
     );
     if (token) {
       return probeOAuth(providerId, workspaceId, runDb, token);
@@ -948,7 +1027,11 @@ export async function probeIntegration(input: {
     // A workspace is measured only with its own Stripe key. Without one it is NOT_CONNECTED:
     // the platform account is probed only for an operator who asks for it explicitly.
     const own = await runDb(() =>
-      getIntegrationTokens(workspaceId, "stripe", integrationActor(runDb, workspaceId)?.userId ?? null)
+      getIntegrationTokens(
+        workspaceId,
+        "stripe",
+        integrationActor(runDb, workspaceId)?.userId ?? null
+      )
     ).catch(() => null);
     const ownToken =
       typeof own?.accessToken === "string" ? own.accessToken : "";

@@ -225,7 +225,12 @@ export function SmartConnectCenter({
   /** On the settings page the directory is the page itself, so its title is the page heading. */
   pageTitle?: string;
 }) {
-  const { canConnectIntegrations: billingCanConnect, hasAgentPlan, isGuest, lang: billingLang } = useBilling();
+  const {
+    canConnectIntegrations: billingCanConnect,
+    hasAgentPlan,
+    isGuest,
+    lang: billingLang,
+  } = useBilling();
   // The page passes the language it rendered in, so the directory never mixes Arabic and English.
   const lang = pageLang ?? billingLang;
   const ar = lang === "ar";
@@ -359,13 +364,12 @@ export function SmartConnectCenter({
 
   const go = useCallback(
     (plan: Plan, url: string) => {
-      if (
-        googleConsentPlan(plan, url) &&
-        invalidGoogleConsent(plan, url)
-      ) {
+      if (googleConsentPlan(plan, url) && invalidGoogleConsent(plan, url)) {
         toast({
           type: "error",
-          description: ar ? "اختيار صلاحيات Google غير صالح." : "Invalid Google permission selection.",
+          description: ar
+            ? "اختيار صلاحيات Google غير صالح."
+            : "Invalid Google permission selection.",
         });
         return;
       }
@@ -381,7 +385,12 @@ export function SmartConnectCenter({
     (plan: Plan, opener: HTMLButtonElement) => {
       if (googleConsentPlan(plan, plan.connectUrl)) {
         if (invalidGoogleConsent(plan, plan.connectUrl)) {
-          toast({ type: "error", description: ar ? "اختيار صلاحيات Google غير صالح." : "Invalid Google permission selection." });
+          toast({
+            type: "error",
+            description: ar
+              ? "اختيار صلاحيات Google غير صالح."
+              : "Invalid Google permission selection.",
+          });
           return;
         }
         setConsent(plan);
@@ -410,7 +419,7 @@ export function SmartConnectCenter({
       }
       go(plan, plan.connectUrl);
     },
-    [go]
+    [ar, go, returnTo]
   );
 
   const copy = useCallback(
@@ -621,15 +630,15 @@ export function SmartConnectCenter({
       </p>
     );
   }
-  const setupRestriction = !canManage
-    ? ar
-      ? "سجّل الدخول لربط حساباتك الشخصية وإدارتها."
-      : "Sign in to connect and manage your own accounts."
-    : !allowedByPlan
-      ? ar
+  const setupRestriction = canManage
+    ? allowedByPlan
+      ? null
+      : ar
         ? "الربط غير متاح لهذه المساحة الآن. حدّث الصفحة أو راجع مسؤول المساحة."
         : "Connections are unavailable for this workspace right now. Refresh the page or contact a workspace admin."
-      : null;
+    : ar
+      ? "سجّل الدخول لربط حساباتك الشخصية وإدارتها."
+      : "Sign in to connect and manage your own accounts.";
 
   const connectedPlans = (data.plans ?? []).filter(
     (plan) => connectionFilter(stateOf(plan)) === "connected"

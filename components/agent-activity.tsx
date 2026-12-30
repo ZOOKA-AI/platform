@@ -111,7 +111,9 @@ function collectSteps(
       part.toolName ??
       (part.type === "dynamic-tool" ? "tool" : part.type.replace("tool-", ""));
     // These actions render their own localized state and approval details inline.
-    if (isPlatformToolName(toolName)) continue;
+    if (isPlatformToolName(toolName)) {
+      continue;
+    }
     const labels = TOOL_LABELS[toolName];
     const label = labels
       ? labels[lang]

@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import {
   getIntegrationTokens,
   saveIntegrationConnection,
 } from "@/lib/integrations/catalog";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import {
   isOAuthProviderConfigured,
   isOAuthProviderId,
@@ -19,9 +19,7 @@ import {
   TOKEN_PROVIDERS,
 } from "@/lib/integrations/token-providers";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
-import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { guardedFetch } from "@/lib/studio/outbound-guard";
-import { requireWorkspaceRole } from "@/lib/auth/workspace";
 
 /**
  * BYOK connect: the signed-in user pastes their own access token instead of
@@ -55,8 +53,14 @@ export async function POST(
       { status: 409 }
     );
   }
-  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
-  const entitlements = await getWorkspaceEntitlements(context.organizationId, runDb);
+  const runDb = integrationDbPhases({
+    organizationId: context.organizationId,
+    userId: context.user.id,
+  });
+  const entitlements = await getWorkspaceEntitlements(
+    context.organizationId,
+    runDb
+  );
   if (!entitlements.canConnectIntegrations) {
     return NextResponse.json({ error: "upgrade_required" }, { status: 402 });
   }
@@ -170,10 +174,14 @@ export async function POST(
           connectedBy: context.user.id,
           expiresAt: null,
         });
-        const readBack = await getIntegrationTokens(context.organizationId, provider, context.user.id);
+        const readBack = await getIntegrationTokens(
+          context.organizationId,
+          provider,
+          context.user.id
+        );
         return readBack?.accessToken === validatedToken;
       });
-    } catch (error) {
+    } catch (_error) {
       // The provider can invalidate the submitted token when it rotates. Never
       // claim a durable connection, or expose storage errors, if retention fails.
       return NextResponse.json({ error: "storage_failed" }, { status: 500 });
@@ -241,7 +249,9 @@ export async function POST(
       scopes: definition.scopes.join(" "),
       tokenExpiresAt: null,
     });
-    if (!stored) return false;
+    if (!stored) {
+      return false;
+    }
     const readBack = await getOAuthAccessToken(
       context.organizationId,
       provider as keyof typeof OAUTH_PROVIDERS,

@@ -10,7 +10,10 @@ export function ConnectorAccessNotice({
   const ar = lang === "ar";
 
   return (
-    <div className="min-w-0 rounded-xl border bg-muted/30 p-3 text-sm leading-relaxed" data-testid="connector-access-notice">
+    <div
+      className="bg-muted/30 min-w-0 rounded-xl border p-3 text-sm leading-relaxed"
+      data-testid="connector-access-notice"
+    >
       <p>
         {ar
           ? "اربط حساباتك أنت؛ لا يستخدم زوكا حساباته أو حسابات زملائك نيابةً عنك. الربط مشمول في الخطة المجانية بعد تسجيل الدخول. المحادثة تقرأ بياناتها فقط في كل الخطط. تنفيذ الإجراءات عليها يتطلب وضع الوكيل بخطة مدفوعة، ضمن صلاحياتك وحدود الاستخدام والموافقات المطلوبة."
@@ -22,7 +25,10 @@ export function ConnectorAccessNotice({
           : "Each user connects their own accounts. If a previous connection is missing here, connect it again from your account to continue."}
       </p>
       {showUpgrade && (
-        <Link className="mt-2 inline-flex min-h-11 items-center text-primary underline underline-offset-4" href="/pricing">
+        <Link
+          className="text-primary mt-2 inline-flex min-h-11 items-center underline underline-offset-4"
+          href="/pricing"
+        >
           {ar ? "ترقية لتشغيل الوكيل" : "Upgrade for Agent actions"}
         </Link>
       )}

@@ -1,8 +1,8 @@
 import "server-only";
 
 import { getWorkspaceConnection } from "@/lib/agents/command-center";
-import { getPersonalWorkspaceSecretValue } from "@/lib/db/workspace-secrets";
 import { isUuid } from "@/lib/db/tenant";
+import { getPersonalWorkspaceSecretValue } from "@/lib/db/workspace-secrets";
 import { decryptTokens } from "@/lib/integrations/catalog";
 import { secretName } from "@/lib/workspace/secrets/validation";
 
@@ -12,13 +12,13 @@ import { secretName } from "@/lib/workspace/secrets/validation";
  * owned by that person. Missing, expired and unreadable credentials fail closed.
  */
 
-export type ResolvedCredential = {
+export interface ResolvedCredential {
   ok: true;
   token: string;
   source: "personal";
-};
+}
 
-export type CredentialRefusal = {
+export interface CredentialRefusal {
   ok: false;
   error:
     | "not_connected"
@@ -28,14 +28,18 @@ export type CredentialRefusal = {
     | "actor_required"
     | "credential_expired";
   detail: string;
-};
+}
 
 const ANSI_C_QUOTED = /^\s*\$\s*'/;
 const HAS_WHITESPACE_OR_QUOTES = /[\s"']/;
 
 function inspect(raw: unknown): CredentialRefusal | null {
   if (typeof raw !== "string" || raw.trim().length === 0) {
-    return { ok: false, error: "credential_missing", detail: "The stored connection holds no access token." };
+    return {
+      ok: false,
+      error: "credential_missing",
+      detail: "The stored connection holds no access token.",
+    };
   }
   if (ANSI_C_QUOTED.test(raw) || raw.includes("$'")) {
     return {
@@ -49,14 +53,17 @@ function inspect(raw: unknown): CredentialRefusal | null {
     return {
       ok: false,
       error: "credential_malformed",
-      detail: "The stored token contains whitespace or quote characters. Correct it where it is stored.",
+      detail:
+        "The stored token contains whitespace or quote characters. Correct it where it is stored.",
     };
   }
   return null;
 }
 
 function pickToken(tokens: Record<string, unknown>): unknown {
-  return tokens.accessToken ?? tokens.access_token ?? tokens.token ?? tokens.bearer;
+  return (
+    tokens.accessToken ?? tokens.access_token ?? tokens.token ?? tokens.bearer
+  );
 }
 
 /** Explicit secret references must belong to the persisted actor. */
@@ -66,18 +73,41 @@ export async function resolveNamedWorkspaceCredential(
   userId: string
 ): Promise<ResolvedCredential | CredentialRefusal> {
   if (!isUuid(userId)) {
-    return { ok: false, error: "actor_required", detail: "Recreate this task from your signed-in account." };
+    return {
+      ok: false,
+      error: "actor_required",
+      detail: "Recreate this task from your signed-in account.",
+    };
   }
   if (!secretName.safeParse(name).success) {
-    return { ok: false, error: "credential_malformed", detail: "Invalid workspace secret name." };
+    return {
+      ok: false,
+      error: "credential_malformed",
+      detail: "Invalid workspace secret name.",
+    };
   }
   try {
-    const raw = await getPersonalWorkspaceSecretValue(organizationId, name as string, userId);
-    if (raw === null) return { ok: false, error: "credential_missing", detail: "Save this named secret again from your signed-in account before running a personal probe." };
+    const raw = await getPersonalWorkspaceSecretValue(
+      organizationId,
+      name as string,
+      userId
+    );
+    if (raw === null) {
+      return {
+        ok: false,
+        error: "credential_missing",
+        detail:
+          "Save this named secret again from your signed-in account before running a personal probe.",
+      };
+    }
     const problem = inspect(raw);
     return problem ?? { ok: true, token: raw, source: "personal" };
   } catch {
-    return { ok: false, error: "credential_unreadable", detail: "Your stored secret could not be read." };
+    return {
+      ok: false,
+      error: "credential_unreadable",
+      detail: "Your stored secret could not be read.",
+    };
   }
 }
 
@@ -88,20 +118,45 @@ export async function resolveWorkspaceCredential(
   now: number = Date.now()
 ): Promise<ResolvedCredential | CredentialRefusal> {
   if (!isUuid(userId)) {
-    return { ok: false, error: "actor_required", detail: "Recreate this task from your signed-in account." };
+    return {
+      ok: false,
+      error: "actor_required",
+      detail: "Recreate this task from your signed-in account.",
+    };
   }
   try {
-    const row = await getWorkspaceConnection(organizationId, providerId, userId);
+    const row = await getWorkspaceConnection(
+      organizationId,
+      providerId,
+      userId
+    );
     if (!row) {
-      return { ok: false, error: "not_connected", detail: `Connect your own ${providerId} account to continue.` };
+      return {
+        ok: false,
+        error: "not_connected",
+        detail: `Connect your own ${providerId} account to continue.`,
+      };
     }
-    if (row.status !== "connected" || (row.tokenExpiresAt && row.tokenExpiresAt.getTime() <= now)) {
-      return { ok: false, error: "credential_expired", detail: `Reconnect your ${providerId} account before retrying.` };
+    if (
+      row.status !== "connected" ||
+      (row.tokenExpiresAt && row.tokenExpiresAt.getTime() <= now)
+    ) {
+      return {
+        ok: false,
+        error: "credential_expired",
+        detail: `Reconnect your ${providerId} account before retrying.`,
+      };
     }
-    const raw = pickToken(decryptTokens(row.encryptedTokens) as Record<string, unknown>);
+    const raw = pickToken(
+      decryptTokens(row.encryptedTokens) as Record<string, unknown>
+    );
     const problem = inspect(raw);
     return problem ?? { ok: true, token: raw as string, source: "personal" };
   } catch {
-    return { ok: false, error: "credential_unreadable", detail: "Your connection could not be read. Reconnect before retrying." };
+    return {
+      ok: false,
+      error: "credential_unreadable",
+      detail: "Your connection could not be read. Reconnect before retrying.",
+    };
   }
 }

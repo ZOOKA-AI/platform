@@ -166,14 +166,13 @@ function PureMultimodalInput({
         ? "تم بلوغ الحد الشهري لتشغيلات الوكيل. راجع الباقة والاستخدام."
         : "Monthly agent run limit reached. See Plan and usage.";
   } else {
-    agentModeUnavailableMessage =
-      isGuest
-        ? lang === "ar"
-          ? "سجّل الدخول لربط الخدمات وقراءة بياناتها مجانًا. تنفيذ الوكيل يحتاج خطة مدفوعة."
-          : "Sign in to connect services and read their data for free. Agent actions require a paid plan."
-        : lang === "ar"
-          ? "المحادثة تقرأ بيانات موصلاتك مجانًا. التنفيذ يحتاج وضع الوكيل بخطة مدفوعة."
-          : "Chat can read connector data on Free. Actions require paid Agent mode.";
+    agentModeUnavailableMessage = isGuest
+      ? lang === "ar"
+        ? "سجّل الدخول لربط الخدمات وقراءة بياناتها مجانًا. تنفيذ الوكيل يحتاج خطة مدفوعة."
+        : "Sign in to connect services and read their data for free. Agent actions require a paid plan."
+      : lang === "ar"
+        ? "المحادثة تقرأ بيانات موصلاتك مجانًا. التنفيذ يحتاج وضع الوكيل بخطة مدفوعة."
+        : "Chat can read connector data on Free. Actions require paid Agent mode.";
   }
   let agentModeTooltip = agentModeUnavailableMessage;
   if (agentModeAllowed) {

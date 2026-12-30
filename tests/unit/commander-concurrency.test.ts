@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { afterAll, beforeAll, beforeEach, describe, test, vi } from "vitest";
+import { applyTaskActorFixture } from "../helpers/task-actor-schema";
 import { schema } from "./drizzle-fixture";
 import { requireTestFixture } from "./require-test-fixture";
-import { applyTaskActorFixture } from "../helpers/task-actor-schema";
 
 /**
  * Commander concurrency and authorization.

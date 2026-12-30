@@ -1,6 +1,8 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { getWorkspaceContext } from "@/lib/auth/workspace";
+import { requireWorkspaceRole } from "@/lib/auth/workspace";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
+import { applyReturnTo } from "@/lib/integrations/oauth/return-to";
 import {
   exchangeAuthorizationCode,
   fetchAccount,
@@ -13,9 +15,6 @@ import {
   TIKTOK_STATE_COOKIE_PATH,
 } from "@/lib/integrations/tiktok/state";
 import { saveTiktokConnection } from "@/lib/integrations/tiktok/store";
-import { applyReturnTo } from "@/lib/integrations/oauth/return-to";
-import { integrationDbPhases } from "@/lib/integrations/db-phase";
-import { requireWorkspaceRole } from "@/lib/auth/workspace";
 
 const PAGE = "/workspace/integrations/tiktok";
 
@@ -76,7 +75,10 @@ export async function GET(request: Request) {
   ) {
     return fail("session_mismatch");
   }
-  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
+  const runDb = integrationDbPhases({
+    organizationId: context.organizationId,
+    userId: context.user.id,
+  });
 
   const exchanged = await exchangeAuthorizationCode(
     code,
@@ -96,12 +98,14 @@ export async function GET(request: Request) {
         avatarUrl: null,
       };
 
-  const saved = await runDb(() => saveTiktokConnection({
-    organizationId: context.organizationId,
-    userId: context.user.id,
-    tokens: exchanged.value,
-    account: resolved,
-  }));
+  const saved = await runDb(() =>
+    saveTiktokConnection({
+      organizationId: context.organizationId,
+      userId: context.user.id,
+      tokens: exchanged.value,
+      account: resolved,
+    })
+  );
   if (!saved) {
     return fail("storage_failed");
   }

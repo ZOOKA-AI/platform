@@ -19,7 +19,9 @@ export function containsPrivateFile(part: {
   text?: unknown;
   url?: unknown;
 }) {
-  if (["file", "image", "source-document"].includes(part.type)) return true;
+  if (["file", "image", "source-document"].includes(part.type)) {
+    return true;
+  }
   return [part.text, part.url].some(
     (value) =>
       typeof value === "string" &&

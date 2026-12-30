@@ -11,7 +11,11 @@ const state = vi.hoisted(() => ({
   pg: null as PGlite | null,
   agent: { id: "agent", organizationId: "workspace-a" } as object | null,
   materialiseDueSchedules: vi.fn(),
-  schedules: [] as Array<{ id: string; organizationId: string; actorUserId: string | null }>,
+  schedules: [] as Array<{
+    id: string;
+    organizationId: string;
+    actorUserId: string | null;
+  }>,
   runTask: vi.fn(),
   scopes: [] as string[],
   actors: [] as (string | null)[],
@@ -304,7 +308,7 @@ test("unclaimed leases cannot exhaust the repair window for real workspaces", as
   expect(state.reclaim.mock.calls[0][1]).toEqual([
     {
       executionId: "a",
-      taskId: taskId,
+      taskId,
       organizationId: ORG_A,
       tool: "read",
       actorUserId: ACTOR,
@@ -607,7 +611,7 @@ test("a manual pass limits lease repair and due schedules to the owner's workspa
   expect(state.reclaim.mock.calls[0][1]).toEqual([
     {
       executionId: "a",
-      taskId: taskId,
+      taskId,
       organizationId: ORG_A,
       tool: "read",
       actorUserId: ACTOR,

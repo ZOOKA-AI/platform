@@ -1,4 +1,12 @@
-import { personalWorkerActor } from "../worker-actor";
+import type { WorkerTool } from "@/lib/agents/worker-types";
+import { listWorkspaceIntegrations } from "@/lib/integrations/catalog";
+import { runConnectorOperation } from "@/lib/integrations/connectors/execute";
+import {
+  buildIntegrationMatrix,
+  matrixTotals,
+} from "@/lib/integrations/connectors/matrix";
+import { getConnectorSpec } from "@/lib/integrations/connectors/registry";
+import { isOAuthProviderId } from "@/lib/integrations/oauth/config";
 // Connector skills for the worker.
 //
 // The chat surface could already inspect and call connectors; a queued task
@@ -14,14 +22,8 @@ import { personalWorkerActor } from "../worker-actor";
 // None of them returns a credential, and none claims a verification it did not
 // perform: an unconnected provider is reported as unconnected, not as empty.
 import { connectorSettingsHref } from "@/lib/integrations/settings-link";
-import { getConnectorSpec } from "@/lib/integrations/connectors/registry";
-import { buildIntegrationMatrix, matrixTotals } from "@/lib/integrations/connectors/matrix";
-import { runConnectorOperation } from "@/lib/integrations/connectors/execute";
-import { listWorkspaceIntegrations } from "@/lib/integrations/catalog";
-import { isOAuthProviderId } from "@/lib/integrations/oauth/config";
 import { TOKEN_PROVIDERS } from "@/lib/integrations/token-providers";
-
-import type { WorkerTool } from "@/lib/agents/worker-types";
+import { personalWorkerActor } from "../worker-actor";
 
 /** Providers that authorize through their own route rather than the generic one. */
 const BESPOKE_AUTHORIZE: Record<string, string> = {
@@ -36,7 +38,9 @@ const BESPOKE_AUTHORIZE: Record<string, string> = {
  * absolute URL and not a token: the caller decides the origin, and no secret
  * ever enters a task result where it would be stored and replayed.
  */
-export function connectPathFor(providerId: string): { path: string; mode: "oauth" | "token" } | null {
+export function connectPathFor(
+  providerId: string
+): { path: string; mode: "oauth" | "token" } | null {
   const id = providerId.trim().toLowerCase();
   if (BESPOKE_AUTHORIZE[id]) {
     return { path: BESPOKE_AUTHORIZE[id], mode: "oauth" };
@@ -59,11 +63,17 @@ export const connectorCatalog: WorkerTool = {
     "Lists every SaaS connector the code registry knows, with its status, read operations and blockers. Read-only, calls no external service, and never reports a live verification it did not perform.",
   async run({ signal }) {
     if (signal.aborted) {
-      return { ok: false, summary: "The run was cancelled before it started.", error: "aborted" };
+      return {
+        ok: false,
+        summary: "The run was cancelled before it started.",
+        error: "aborted",
+      };
     }
     const rows = buildIntegrationMatrix();
     const totals = matrixTotals(rows);
-    const implemented = rows.filter((row) => row.providerImplemented).map((row) => row.providerId);
+    const implemented = rows
+      .filter((row) => row.providerImplemented)
+      .map((row) => row.providerId);
     return {
       ok: true,
       summary: `${implemented.length} of ${rows.length} connectors are implemented: ${implemented.join(", ")}.`,
@@ -93,11 +103,23 @@ export const connectorStatus: WorkerTool = {
   async run(context) {
     const { organizationId, signal, runDb } = context;
     const actor = personalWorkerActor(context);
-    if (!actor || !runDb) return { ok: false, error: "task_actor_required", summary: "Recreate this task from your signed-in account." };
-    if (signal.aborted) {
-      return { ok: false, summary: "The run was cancelled before it started.", error: "aborted" };
+    if (!actor || !runDb) {
+      return {
+        ok: false,
+        error: "task_actor_required",
+        summary: "Recreate this task from your signed-in account.",
+      };
     }
-    const connections = await runDb(() => listWorkspaceIntegrations(organizationId, actor.userId));
+    if (signal.aborted) {
+      return {
+        ok: false,
+        summary: "The run was cancelled before it started.",
+        error: "aborted",
+      };
+    }
+    const connections = await runDb(() =>
+      listWorkspaceIntegrations(organizationId, actor.userId)
+    );
     const connected = connections.filter((row) => row.status === "connected");
     return {
       ok: true,
@@ -114,10 +136,16 @@ export const connectorStatus: WorkerTool = {
         })),
         needsAttention: connections
           .filter((row) => row.lastError)
-          .map((row) => ({ providerId: row.providerId, lastError: row.lastError })),
+          .map((row) => ({
+            providerId: row.providerId,
+            lastError: row.lastError,
+          })),
         connectPaths: connections
           .map((row) => row.providerId)
-          .map((providerId) => ({ providerId, link: connectPathFor(providerId) }))
+          .map((providerId) => ({
+            providerId,
+            link: connectPathFor(providerId),
+          }))
           .filter((entry) => entry.link !== null),
       },
     };
@@ -133,8 +161,10 @@ export const connectorRead: WorkerTool = {
     "Runs one read operation on a connected provider for this person and returns a compact result. It refuses writes, unknown providers and unconnected accounts instead of pretending the call happened.",
   async run(context) {
     const { organizationId, payload, signal, runDb } = context;
-    const providerId = typeof payload.providerId === "string" ? payload.providerId.trim() : "";
-    const operationId = typeof payload.operationId === "string" ? payload.operationId.trim() : "";
+    const providerId =
+      typeof payload.providerId === "string" ? payload.providerId.trim() : "";
+    const operationId =
+      typeof payload.operationId === "string" ? payload.operationId.trim() : "";
     if (!providerId || !operationId) {
       return {
         ok: false,
@@ -161,10 +191,20 @@ export const connectorRead: WorkerTool = {
       };
     }
     if (signal.aborted) {
-      return { ok: false, summary: "The run was cancelled before the call started.", error: "aborted" };
+      return {
+        ok: false,
+        summary: "The run was cancelled before the call started.",
+        error: "aborted",
+      };
     }
     const actor = personalWorkerActor(context);
-    if (!actor || !runDb) return { ok: false, error: "task_actor_required", summary: "Recreate this task from your signed-in account." };
+    if (!actor || !runDb) {
+      return {
+        ok: false,
+        error: "task_actor_required",
+        summary: "Recreate this task from your signed-in account.",
+      };
+    }
     const result = await runConnectorOperation({
       workspaceId: organizationId,
       providerId,
@@ -196,12 +236,21 @@ export const connectorLink: WorkerTool = {
   description:
     "Returns the real page or route a person must open to authorize a provider, plus whether it is an OAuth flow or a pasted token. It returns a path and a token hint, never a token value.",
   async run({ payload, signal }) {
-    const providerId = typeof payload.providerId === "string" ? payload.providerId.trim() : "";
+    const providerId =
+      typeof payload.providerId === "string" ? payload.providerId.trim() : "";
     if (!providerId) {
-      return { ok: false, summary: "providerId is required.", error: "invalid_payload" };
+      return {
+        ok: false,
+        summary: "providerId is required.",
+        error: "invalid_payload",
+      };
     }
     if (signal.aborted) {
-      return { ok: false, summary: "The run was cancelled before it started.", error: "aborted" };
+      return {
+        ok: false,
+        summary: "The run was cancelled before it started.",
+        error: "aborted",
+      };
     }
     const link = connectPathFor(providerId);
     if (!link) {

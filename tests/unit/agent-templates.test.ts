@@ -11,7 +11,10 @@ const holder = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/agents/commander-scope", () => ({ withCommanderScope: async (_org: string, work: () => Promise<unknown>) => work() }));
+vi.mock("@/lib/agents/commander-scope", () => ({
+  withCommanderScope: async (_org: string, work: () => Promise<unknown>) =>
+    work(),
+}));
 vi.mock("@/lib/db/queries", () => ({
   get db() {
     return holder.db;

@@ -77,14 +77,21 @@ function hiddenAt(classNames: string, width: number) {
 }
 
 describe("workspace navigation below the docked-sidebar breakpoint", () => {
-  it.each(["/settings/integrations", "/workspace/integrations", "/workspace/integrations/tiktok"])(
+  it.each([
+    "/settings/integrations",
+    "/workspace/integrations",
+    "/workspace/integrations/tiktok",
+  ])(
     "keeps one canonical Integrations link active on %s in both languages",
     (pathname) => {
       state.pathname = pathname;
       for (const lang of ["ar", "en"] as const) {
         state.lang = lang;
         const html = markup();
-        const links = html.match(/<a[^>]*data-testid="mobile-center-integrations"[^>]*>/g) ?? [];
+        const links =
+          html.match(
+            /<a[^>]*data-testid="mobile-center-integrations"[^>]*>/g
+          ) ?? [];
         expect(links).toHaveLength(1);
         expect(links[0]).toContain('href="/settings/integrations"');
         expect(links[0]).toContain('aria-current="page"');

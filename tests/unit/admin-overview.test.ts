@@ -122,7 +122,10 @@ describe("admin overview rendering", () => {
       await vi.advanceTimersByTimeAsync(10_000);
       expect(await stream.finished).toContain("unavailable right now");
       expect(stream.html()).toContain('href="/admin"');
-      expect(getCommandOverview).toHaveBeenCalledWith(admin.organizationId, admin.userId);
+      expect(getCommandOverview).toHaveBeenCalledWith(
+        admin.organizationId,
+        admin.userId
+      );
     } finally {
       stream.abort();
     }

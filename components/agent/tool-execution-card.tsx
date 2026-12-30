@@ -1,8 +1,11 @@
 "use client";
 
-import { useBilling } from "@/components/billing-provider";
-import { GoogleWorkspaceConsentNotice, isGoogleWorkspaceHandoff } from "@/components/google-workspace-consent-notice";
 import type { UseChatHelpers } from "@ai-sdk/react";
+import { useBilling } from "@/components/billing-provider";
+import {
+  GoogleWorkspaceConsentNotice,
+  isGoogleWorkspaceHandoff,
+} from "@/components/google-workspace-consent-notice";
 import { providerForTool } from "@/lib/agent/connector-status";
 import { savePendingTask } from "@/lib/agent/pending-task";
 import {
@@ -13,7 +16,10 @@ import {
 } from "@/lib/ai/execution-status";
 import { safeCallbackPath } from "@/lib/auth/safe-callback";
 import { browserAction } from "@/lib/browser/task-view";
-import { connectorSettingsHref, safeReturnPath } from "@/lib/integrations/settings-link";
+import {
+  connectorSettingsHref,
+  safeReturnPath,
+} from "@/lib/integrations/settings-link";
 import type { ChatMessage } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -43,7 +49,7 @@ export function ExecutionStatusBadge({ status }: { status: ExecutionStatus }) {
   );
 }
 
-type GenericToolPart = {
+interface GenericToolPart {
   type: string;
   toolCallId: string;
   state?: string;
@@ -51,7 +57,7 @@ type GenericToolPart = {
   errorText?: string;
   input?: unknown;
   approval?: { id: string; approved?: boolean };
-};
+}
 
 /**
  * What a code run will do, shown before the user approves it: the exact program, its input files,
@@ -96,9 +102,14 @@ function RunCodeApprovalDetails({ input }: { input: unknown }) {
  * Before leaving for a consent screen from a tool card, keep the chat's current request so it is
  * resumed on return (see lib/agent/pending-task.ts). The product is not the shared callback ID.
  */
-function keepRequestForReturn(returnTo: string | null, provider: string | null) {
+function keepRequestForReturn(
+  returnTo: string | null,
+  provider: string | null
+) {
   const chatId = returnTo?.startsWith("/chat/") ? returnTo.slice(6) : null;
-  if (chatId && provider) savePendingTask(chatId, provider);
+  if (chatId && provider) {
+    savePendingTask(chatId, provider);
+  }
 }
 
 /**
@@ -109,7 +120,9 @@ function keepRequestForReturn(returnTo: string | null, provider: string | null) 
  * so the download works whether or not the prose mentions it.
  */
 function downloadOf(output: unknown): { url: string; filename: string } | null {
-  if (!output || typeof output !== "object") return null;
+  if (!output || typeof output !== "object") {
+    return null;
+  }
   const value = output as { url?: unknown; filename?: unknown; path?: unknown };
   const raw =
     typeof value.url === "string"
@@ -117,17 +130,23 @@ function downloadOf(output: unknown): { url: string; filename: string } | null {
       : typeof value.path === "string"
         ? value.path
         : null;
-  if (!raw) return null;
+  if (!raw) {
+    return null;
+  }
   // Same origin only: an absolute link from a tool result may keep its path, never another host.
   let url = raw;
   try {
     const parsed = new URL(raw, window.location.origin);
-    if (parsed.origin !== window.location.origin) return null;
+    if (parsed.origin !== window.location.origin) {
+      return null;
+    }
     url = `${parsed.pathname}${parsed.search}`;
   } catch {
     return null;
   }
-  if (!url.startsWith("/api/files/")) return null;
+  if (!url.startsWith("/api/files/")) {
+    return null;
+  }
   const filename =
     typeof value.filename === "string" && value.filename.trim()
       ? value.filename.trim()
@@ -136,7 +155,9 @@ function downloadOf(output: unknown): { url: string; filename: string } | null {
 }
 
 function reauthorizeUrlOf(output: unknown): string | null {
-  if (!output || typeof output !== "object") return null;
+  if (!output || typeof output !== "object") {
+    return null;
+  }
   const value = (output as { reauthorizeUrl?: unknown }).reauthorizeUrl;
   // Only same-origin paths; a tool result must never send the user to another site.
   return typeof value === "string" ? safeCallbackPath(value) : null;
@@ -146,17 +167,30 @@ const GOOGLE_PRODUCTS = new Set(["gmail", "google_drive", "google_calendar"]);
 
 function reconnectFor(part: GenericToolPart, chatId: string) {
   const raw = reauthorizeUrlOf(part.output);
-  if (!raw) return null;
+  if (!raw) {
+    return null;
+  }
   const name = part.type.slice("tool-".length);
-  const provider = providerForTool(name) ?? providerForTool("", part.input) ?? providerForTool("", part.output);
-  const returnTo = safeReturnPath(`/chat/${chatId}`) ??
-    safeReturnPath(new URL(raw, "https://local.invalid").searchParams.get("returnTo"));
-  const google = GOOGLE_PRODUCTS.has(provider ?? "") || isGoogleWorkspaceHandoff(raw);
-  if (!google) return { href: raw, provider, returnTo, google: false };
+  const provider =
+    providerForTool(name) ??
+    providerForTool("", part.input) ??
+    providerForTool("", part.output);
+  const returnTo =
+    safeReturnPath(`/chat/${chatId}`) ??
+    safeReturnPath(
+      new URL(raw, "https://local.invalid").searchParams.get("returnTo")
+    );
+  const google =
+    GOOGLE_PRODUCTS.has(provider ?? "") || isGoogleWorkspaceHandoff(raw);
+  if (!google) {
+    return { href: raw, provider, returnTo, google: false };
+  }
 
   // A read failure must not start the shared full Google grant. Settings offers the same personal
   // disclosure and explicit read/full choices as Smart Connect, preserving the actual product.
-  const requestedProvider = GOOGLE_PRODUCTS.has(provider ?? "") ? provider : null;
+  const requestedProvider = GOOGLE_PRODUCTS.has(provider ?? "")
+    ? provider
+    : null;
   const href = requestedProvider
     ? connectorSettingsHref(requestedProvider, returnTo)
     : `/settings/integrations${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ""}#connector-settings`;
@@ -186,7 +220,8 @@ export function ToolExecutionCard({
   const entry = ledger?.find((line) => line.toolCallId === part.toolCallId);
   const { lang } = useBilling();
   const reconnect = reconnectFor(part, chatId);
-  const googleWrite = name === "sendGmailMessage" || name === "createCalendarEvent";
+  const googleWrite =
+    name === "sendGmailMessage" || name === "createCalendarEvent";
   // Computer files have a separate, owner-only delivery path below.
   const download =
     status === "SUCCESS" && name !== "runCode" ? downloadOf(part.output) : null;
@@ -408,9 +443,15 @@ export function ToolExecutionCard({
       {reconnect?.google && (status === "FAILED" || status === "BLOCKED") && (
         <>
           <GoogleWorkspaceConsentNotice
+            access={
+              reconnect.provider === "google_calendar"
+                ? "full"
+                : reconnect.provider === "google_drive"
+                  ? "read"
+                  : "choice"
+            }
             ar={lang === "ar"}
             provider={reconnect.provider}
-            access={reconnect.provider === "google_calendar" ? "full" : reconnect.provider === "google_drive" ? "read" : "choice"}
           />
           {googleWrite && (
             <p className="text-muted-foreground mt-2 text-xs">
@@ -427,12 +468,18 @@ export function ToolExecutionCard({
           data-testid="tool-reconnect"
           href={reconnect.href}
           onClick={(event) => {
-            if (!event.defaultPrevented) keepRequestForReturn(reconnect.returnTo, reconnect.provider);
+            if (!event.defaultPrevented) {
+              keepRequestForReturn(reconnect.returnTo, reconnect.provider);
+            }
           }}
         >
           {reconnect.google
-            ? lang === "ar" ? "مراجعة صلاحيات Google" : "Review Google permissions"
-            : lang === "ar" ? "ربط / إعادة التفويض" : "Connect / reauthorize"}
+            ? lang === "ar"
+              ? "مراجعة صلاحيات Google"
+              : "Review Google permissions"
+            : lang === "ar"
+              ? "ربط / إعادة التفويض"
+              : "Connect / reauthorize"}
         </a>
       )}
     </div>

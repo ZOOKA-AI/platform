@@ -1,23 +1,25 @@
 import assert from "node:assert/strict";
-
 import postgres from "postgres";
-import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";
 import { afterAll, beforeAll, describe, test, vi } from "vitest";
+import { requireTestValue } from "@/tests/helpers/require-test-value";
+import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
 vi.mock("@/lib/db/queries", () => ({
   get db() {
-    throw new Error("shared connection used: the request escaped its tenant scope");
+    throw new Error(
+      "shared connection used: the request escaped its tenant scope"
+    );
   },
 }));
 
-import { withCommanderScope } from "@/lib/agents/commander-scope";
 import {
   ApprovalDecisionError,
   decideApproval,
   requestApproval,
 } from "@/lib/agents/command-center";
+import { withCommanderScope } from "@/lib/agents/commander-scope";
 
 /**
  * The reason rule belongs to the domain.
@@ -46,10 +48,11 @@ let admin: ReturnType<typeof postgres>;
 
 async function newApproval(organizationId = ORG_A) {
   return withCommanderScope(organizationId, () =>
-    requestApproval(
-      agent(organizationId),
-      { organizationId, taskId: null, reason: "spends money" }
-    )
+    requestApproval(agent(organizationId), {
+      organizationId,
+      taskId: null,
+      reason: "spends money",
+    })
   );
 }
 
@@ -70,7 +73,9 @@ describe.skipIf(!ready)("decideApproval, called directly", () => {
   }, 120_000);
 
   afterAll(async () => {
-    await admin.unsafe("select pg_advisory_unlock(727272)").catch(() => {});
+    await admin
+      .unsafe("select pg_advisory_unlock(727272)")
+      .catch(() => undefined);
     await admin?.end();
   });
 
@@ -89,11 +94,13 @@ describe.skipIf(!ready)("decideApproval, called directly", () => {
             })
           ),
         (error: unknown) =>
-          error instanceof ApprovalDecisionError && error.code === "reason_required"
+          error instanceof ApprovalDecisionError &&
+          error.code === "reason_required"
       );
     }
     // Still pending: refusals must not consume the approval.
-    const [row] = await admin`select status from "AgentApproval" where id = ${approval.id}`;
+    const [row] =
+      await admin`select status from "AgentApproval" where id = ${approval.id}`;
     assert.equal(row.status, "pending");
   });
 
@@ -110,7 +117,9 @@ describe.skipIf(!ready)("decideApproval, called directly", () => {
             reason: " no",
           })
         ),
-      (error: unknown) => error instanceof ApprovalDecisionError && error.code === "reason_too_short"
+      (error: unknown) =>
+        error instanceof ApprovalDecisionError &&
+        error.code === "reason_too_short"
     );
 
     const decided = await withCommanderScope(ORG_A, () =>
@@ -138,14 +147,21 @@ describe.skipIf(!ready)("decideApproval, called directly", () => {
             reason: "x".repeat(1001),
           })
         ),
-      (error: unknown) => error instanceof ApprovalDecisionError && error.code === "reason_too_long"
+      (error: unknown) =>
+        error instanceof ApprovalDecisionError &&
+        error.code === "reason_too_long"
     );
   });
 
   test("an approval needs no reason and is still recorded", async () => {
     const approval = await newApproval();
     const decided = await withCommanderScope(ORG_A, () =>
-      decideApproval({ organizationId: ORG_A, approvalId: approval.id, decision: "approved", decidedBy: "o" })
+      decideApproval({
+        organizationId: ORG_A,
+        approvalId: approval.id,
+        decision: "approved",
+        decidedBy: "o",
+      })
     );
     assert.equal(decided?.status, "approved");
     assert.equal(decided?.decidedBy, "o");
@@ -161,15 +177,26 @@ describe.skipIf(!ready)("decideApproval, called directly", () => {
           decision,
           decidedBy: decision === "approved" ? "yes" : "no",
           reason: "concurrent decision",
-        }).catch((error) => (error instanceof ApprovalDecisionError ? null : Promise.reject(error)))
+        }).catch((error) =>
+          error instanceof ApprovalDecisionError ? null : Promise.reject(error)
+        )
       );
 
     const results = await Promise.all([decide("approved"), decide("rejected")]);
     const winners = results.filter((row) => row !== null);
-    assert.equal(winners.length, 1, "one decision won, the other changed no row");
+    assert.equal(
+      winners.length,
+      1,
+      "one decision won, the other changed no row"
+    );
 
-    const [row] = await admin`select status from "AgentApproval" where id = ${approval.id}`;
-    assert.equal(row.status, winners[0]!.status, "the stored status is the winner's");
+    const [row] =
+      await admin`select status from "AgentApproval" where id = ${approval.id}`;
+    assert.equal(
+      row.status,
+      requireTestValue(winners[0]).status,
+      "the stored status is the winner's"
+    );
   });
 
   test("another tenant cannot decide, and learns nothing", async () => {
@@ -183,9 +210,14 @@ describe.skipIf(!ready)("decideApproval, called directly", () => {
         reason: "not mine",
       })
     );
-    assert.equal(crossed, null, "null, not an error that would confirm it exists");
+    assert.equal(
+      crossed,
+      null,
+      "null, not an error that would confirm it exists"
+    );
 
-    const [row] = await admin`select status from "AgentApproval" where id = ${approval.id}`;
+    const [row] =
+      await admin`select status from "AgentApproval" where id = ${approval.id}`;
     assert.equal(row.status, "pending", "untouched");
   });
 
@@ -212,7 +244,8 @@ describe.skipIf(!ready)("decideApproval, called directly", () => {
       })
     );
 
-    const rows = await admin`select state, body, "approvalId" from "AgentDecision" where "approvalId" = ${approval.id}`;
+    const rows =
+      await admin`select state, body, "approvalId" from "AgentDecision" where "approvalId" = ${approval.id}`;
     assert.equal(rows.length, 1, "one decision, one record");
     assert.equal(rows[0].state, "APPROVAL_REJECTED");
     assert.equal(rows[0].body, "unsafe migration");
@@ -229,7 +262,8 @@ describe.skipIf(!ready)("decideApproval, called directly", () => {
         reason: "not mine",
       })
     );
-    const afterCross = await admin`select id from "AgentDecision" where "approvalId" = ${approval.id}`;
+    const afterCross =
+      await admin`select id from "AgentDecision" where "approvalId" = ${approval.id}`;
     assert.equal(afterCross.length, 0, "cross-tenant attempt wrote nothing");
 
     await withCommanderScope(ORG_A, () =>
@@ -250,9 +284,14 @@ describe.skipIf(!ready)("decideApproval, called directly", () => {
       })
     );
     assert.equal(second, null, "the second decision lost");
-    const after = await admin`select state from "AgentDecision" where "approvalId" = ${approval.id}`;
+    const after =
+      await admin`select state from "AgentDecision" where "approvalId" = ${approval.id}`;
     assert.equal(after.length, 1, "still exactly one record");
-    assert.equal(after[0].state, "APPROVAL_APPROVED", "the winner's record, not the loser's");
+    assert.equal(
+      after[0].state,
+      "APPROVAL_APPROVED",
+      "the winner's record, not the loser's"
+    );
   });
 
   test("if the audit write fails, the decision rolls back with it", async () => {
@@ -273,8 +312,13 @@ describe.skipIf(!ready)("decideApproval, called directly", () => {
       )
     );
 
-    const [row] = await admin`select status, "decidedBy" from "AgentApproval" where id = ${approval.id}`;
-    assert.equal(row.status, "pending", "the state change rolled back, it did not half-commit");
+    const [row] =
+      await admin`select status, "decidedBy" from "AgentApproval" where id = ${approval.id}`;
+    assert.equal(
+      row.status,
+      "pending",
+      "the state change rolled back, it did not half-commit"
+    );
     assert.equal(row.decidedBy, null);
   });
 });

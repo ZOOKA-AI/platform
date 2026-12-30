@@ -20,7 +20,8 @@ vi.mock("@/lib/integrations/catalog", () => ({ saveIntegrationConnection }));
 vi.mock("@/lib/studio/outbound-guard", () => ({ guardedFetch }));
 vi.mock("@/lib/saas/entitlements", () => ({ getWorkspaceEntitlements }));
 vi.mock("@/lib/db/tenant-client", () => ({
-  runInTenantPhase: async (_actor: unknown, work: () => Promise<unknown>) => work(),
+  runInTenantPhase: async (_actor: unknown, work: () => Promise<unknown>) =>
+    work(),
 }));
 
 import {

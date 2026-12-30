@@ -87,8 +87,12 @@ describe("Smart Connect picks the way to connect from what the platform implemen
 
   it("n8n is a webhook connection, Ryze is MCP, key providers are API keys", () => {
     expect(connectPlanFor("n8n").method).toBe("webhook");
-    expect(connectPlanFor("n8n").connectUrl).toBe("/settings/integrations?advanced=n8n#connector-settings");
-    expect(connectPlanFor("n8n", "/chat/abc-123").connectUrl).toBe("/settings/integrations?advanced=n8n&returnTo=%2Fchat%2Fabc-123#connector-settings");
+    expect(connectPlanFor("n8n").connectUrl).toBe(
+      "/settings/integrations?advanced=n8n#connector-settings"
+    );
+    expect(connectPlanFor("n8n", "/chat/abc-123").connectUrl).toBe(
+      "/settings/integrations?advanced=n8n&returnTo=%2Fchat%2Fabc-123#connector-settings"
+    );
     expect(connectPlanFor("ryze").method).toBe("mcp");
     expect(connectPlanFor("cloudflare").method).toBe("api_key");
     expect(connectPlanFor("cloudflare").needsPastedSecret).toBe(true);
@@ -207,9 +211,20 @@ describe("the request in progress survives the consent screen", () => {
     fakeWindow();
     pending.rememberLastUserMessage("calendar-chat", "read my calendar");
     pending.savePendingTask("calendar-chat", "google_calendar", 1000);
-    expect(pending.takePendingTask("calendar-chat", "gmail", 2000, ["gmail"])).toBeNull();
-    expect(pending.takePendingTask("calendar-chat", "google_drive", 2000, ["google_drive"])).toBeNull();
-    expect(pending.takePendingTask("calendar-chat", "gmail", 2000, ["gmail", "google_calendar"])?.requestedProvider).toBe("google_calendar");
+    expect(
+      pending.takePendingTask("calendar-chat", "gmail", 2000, ["gmail"])
+    ).toBeNull();
+    expect(
+      pending.takePendingTask("calendar-chat", "google_drive", 2000, [
+        "google_drive",
+      ])
+    ).toBeNull();
+    expect(
+      pending.takePendingTask("calendar-chat", "gmail", 2000, [
+        "gmail",
+        "google_calendar",
+      ])?.requestedProvider
+    ).toBe("google_calendar");
   });
 
   it("expires after 30 minutes, and can be put back after a failed check", () => {

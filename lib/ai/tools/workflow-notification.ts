@@ -107,7 +107,9 @@ export function verifiedUnbilled(
   organizationId: string,
   entry: EnrolledWorkflow
 ) {
-  if (!raw || raw.length > 131072 || entry.billing !== "unbilled") return false;
+  if (!raw || raw.length > 131_072 || entry.billing !== "unbilled") {
+    return false;
+  }
   const records = costRecords.safeParse(JSON.parse(raw));
   return (
     records.success &&
@@ -134,17 +136,20 @@ export function approvedPayload(
   payload: Record<string, unknown>
 ) {
   const delivery = entry.delivery;
-  if (!delivery) return true;
+  if (!delivery) {
+    return true;
+  }
   const expected = {
     channel: z.literal(delivery.channel),
     recipient: z.literal(delivery.recipient),
     message,
   };
-  if (delivery.channel === "email")
+  if (delivery.channel === "email") {
     return z
       .object({ ...expected, subject: headerText })
       .strict()
       .safeParse(payload).success;
+  }
   const checked = z.object(expected).strict().safeParse(payload);
   // Disallow broad broadcasts even within the approved Mattermost channel.
   return (
@@ -170,7 +175,7 @@ export function receiverSuffix(route: WorkflowRoute, organizationId: string) {
     .update(organizationId)
     .digest("hex")
     .slice(0, 24);
-  return scope + "-" + tenant;
+  return `${scope}-${tenant}`;
 }
 
 const waitParameters = z
@@ -189,12 +194,13 @@ function approvedDelivery(
   entry: EnrolledWorkflow
 ) {
   const target = entry.delivery;
-  if (!target)
+  if (!target) {
     return (
       nodeData.type === "n8n-nodes-base.noOp" &&
       nodeData.typeVersion === 1 &&
       noOptions.safeParse(nodeData.parameters).success
     );
+  }
   const p = nodeData.parameters;
   if (target.channel === "whatsapp") {
     return (
@@ -294,7 +300,9 @@ export function pinnedReceiverMatches(
   organizationId: string
 ) {
   const result = snapshot.safeParse(raw);
-  if (!result.success) return false;
+  if (!result.success) {
+    return false;
+  }
   const run = result.data;
   if (
     run.id !== entry.executionId ||
@@ -302,15 +310,17 @@ export function pinnedReceiverMatches(
     run.workflowData.id !== entry.workflowId ||
     run.workflowData.versionId !== entry.workflowVersion ||
     run.workflowData.settings?.errorWorkflow
-  )
+  ) {
     return false;
+  }
   const nodes = run.workflowData.nodes;
   if (
     nodes.some((n) => n.disabled || n.retryOnFail) ||
     new Set(nodes.map((n) => n.name)).size !== 3 ||
     new Set(nodes.map((n) => n.id)).size !== 3
-  )
+  ) {
     return false;
+  }
   const start = nodes.find(
     (n) => n.type === "n8n-nodes-base.manualTrigger" && n.typeVersion === 1
   );
@@ -329,8 +339,9 @@ export function pinnedReceiverMatches(
     wait.credentials?.httpHeaderAuth?.id !== entry.waitCredentialId ||
     waitParameters.safeParse(wait.parameters).data?.options.webhookSuffix !==
       receiverSuffix(entry.routeScope, organizationId)
-  )
+  ) {
     return false;
+  }
   const links = run.workflowData.connections;
   const single = (source: string, destination: string) => {
     const connections = links[source];

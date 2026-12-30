@@ -4,8 +4,12 @@ import { readFileSync } from "node:fs";
 export async function applyTaskActorFixture(pg: {
   exec(sql: string): Promise<unknown>;
 }) {
-  await pg.exec('create table if not exists "Organization" (id uuid primary key); create table if not exists "User" (id uuid primary key);');
-  await pg.exec(readFileSync("lib/db/migrations/0029_workspace_secrets.sql", "utf8"));
+  await pg.exec(
+    'create table if not exists "Organization" (id uuid primary key); create table if not exists "User" (id uuid primary key);'
+  );
+  await pg.exec(
+    readFileSync("lib/db/migrations/0029_workspace_secrets.sql", "utf8")
+  );
   await pg.exec(`create table if not exists "OrganizationMember" (
     "organizationId" uuid, "userId" uuid, role text,
     primary key ("organizationId", "userId")

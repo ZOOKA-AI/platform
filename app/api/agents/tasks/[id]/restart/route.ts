@@ -86,7 +86,9 @@ async function POSTHandler(
       }
       // Settles a refusal that waiting cannot fix, so the task list shows the same truth.
       await taskStatusAfterRun(
-        organizationId, newTaskId, ranNow,
+        organizationId,
+        newTaskId,
+        ranNow,
         caller.kind === "owner" ? caller.userId : null
       ).catch(() => null);
     });

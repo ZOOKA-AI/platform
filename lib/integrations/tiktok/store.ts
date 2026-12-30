@@ -2,18 +2,21 @@ import "server-only";
 
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db/queries";
-import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 import { tiktokConnection, tiktokUpload } from "@/lib/db/schema";
+import {
+  type IntegrationDbPhase,
+  inCurrentIntegrationScope,
+} from "@/lib/integrations/db-phase";
 import {
   decryptGoogleDriveTokens,
   encryptGoogleDriveTokens,
 } from "@/lib/integrations/google-drive/crypto";
-import { runExclusive } from "@/lib/integrations/tiktok/single-flight";
 import {
   refreshAccessToken,
   type TiktokAccount,
   type TiktokTokens,
 } from "@/lib/integrations/tiktok/api";
+import { runExclusive } from "@/lib/integrations/tiktok/single-flight";
 
 /**
  * Persistence for the per-creator TikTok authorization.
@@ -158,12 +161,22 @@ export interface TiktokAccess {
 }
 
 /** A publish status belongs to the exact creator who initiated this upload. */
-export async function hasTiktokUpload(organizationId: string, userId: string, publishId: string): Promise<boolean> {
-  const [row] = await db.select({ id: tiktokUpload.id }).from(tiktokUpload).where(and(
-    eq(tiktokUpload.organizationId, organizationId),
-    eq(tiktokUpload.userId, userId),
-    eq(tiktokUpload.publishId, publishId),
-  )).limit(1);
+export async function hasTiktokUpload(
+  organizationId: string,
+  userId: string,
+  publishId: string
+): Promise<boolean> {
+  const [row] = await db
+    .select({ id: tiktokUpload.id })
+    .from(tiktokUpload)
+    .where(
+      and(
+        eq(tiktokUpload.organizationId, organizationId),
+        eq(tiktokUpload.userId, userId),
+        eq(tiktokUpload.publishId, publishId)
+      )
+    )
+    .limit(1);
   return Boolean(row);
 }
 
@@ -176,65 +189,118 @@ export async function hasTiktokUpload(organizationId: string, userId: string, pu
 export async function getTiktokAccess(
   organizationId: string,
   userId: string,
-  runDb: IntegrationDbPhase = inCurrentIntegrationScope,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ): Promise<TiktokAccess | null> {
   const key = encryptionKey();
-  if (!key || !organizationId || !userId || (runDb.actor &&
-      (runDb.actor.organizationId !== organizationId || runDb.actor.userId !== userId))) {
+  if (
+    !key ||
+    !organizationId ||
+    !userId ||
+    (runDb.actor &&
+      (runDb.actor.organizationId !== organizationId ||
+        runDb.actor.userId !== userId))
+  ) {
     return null;
   }
-  const read = () => runDb(async () => {
-    const [row] = await db.select({
-      openId: tiktokConnection.openId,
-      encryptedTokens: tiktokConnection.encryptedTokens,
-      accessExpiresAt: tiktokConnection.accessExpiresAt,
-      refreshExpiresAt: tiktokConnection.refreshExpiresAt,
-    }).from(tiktokConnection).where(and(
-      eq(tiktokConnection.organizationId, organizationId),
-      eq(tiktokConnection.userId, userId),
-    )).limit(1);
-    if (!row) return null;
-    try {
-      const tokens = JSON.parse(decryptGoogleDriveTokens(row.encryptedTokens, key)) as {
-        accessToken?: string; refreshToken?: string;
-      };
-      if (!tokens.accessToken || !tokens.refreshToken) return null;
-      return { ...row, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken };
-    } catch {
-      return null;
-    }
-  }).catch(() => null);
-  const usable = (expiresAt: Date | null) => (expiresAt?.getTime() ?? 0) - Date.now() >= 60_000;
+  const read = () =>
+    runDb(async () => {
+      const [row] = await db
+        .select({
+          openId: tiktokConnection.openId,
+          encryptedTokens: tiktokConnection.encryptedTokens,
+          accessExpiresAt: tiktokConnection.accessExpiresAt,
+          refreshExpiresAt: tiktokConnection.refreshExpiresAt,
+        })
+        .from(tiktokConnection)
+        .where(
+          and(
+            eq(tiktokConnection.organizationId, organizationId),
+            eq(tiktokConnection.userId, userId)
+          )
+        )
+        .limit(1);
+      if (!row) {
+        return null;
+      }
+      try {
+        const tokens = JSON.parse(
+          decryptGoogleDriveTokens(row.encryptedTokens, key)
+        ) as {
+          accessToken?: string;
+          refreshToken?: string;
+        };
+        if (!tokens.accessToken || !tokens.refreshToken) {
+          return null;
+        }
+        return {
+          ...row,
+          accessToken: tokens.accessToken,
+          refreshToken: tokens.refreshToken,
+        };
+      } catch {
+        return null;
+      }
+    }).catch(() => null);
+  const usable = (expiresAt: Date | null) =>
+    (expiresAt?.getTime() ?? 0) - Date.now() >= 60_000;
 
   // Share the complete read/refresh/commit phase. A stale refresh must never
   // recreate a deleted connection or replace a newly consented account.
-  return runExclusive(`tiktok-refresh:${organizationId}:${userId}`, async () => {
-    const current = await read();
-    if (!current) return null;
-    if (usable(current.accessExpiresAt)) {
-      return { accessToken: current.accessToken, openId: current.openId, refreshed: false };
+  return runExclusive(
+    `tiktok-refresh:${organizationId}:${userId}`,
+    async () => {
+      const current = await read();
+      if (!current) {
+        return null;
+      }
+      if (usable(current.accessExpiresAt)) {
+        return {
+          accessToken: current.accessToken,
+          openId: current.openId,
+          refreshed: false,
+        };
+      }
+      const refreshed = await refreshAccessToken(current.refreshToken);
+      if (!refreshed.ok || refreshed.value.openId !== current.openId) {
+        return null;
+      }
+      const encryptedTokens = encryptGoogleDriveTokens(
+        JSON.stringify({
+          accessToken: refreshed.value.accessToken,
+          refreshToken: refreshed.value.refreshToken,
+        }),
+        key
+      );
+      const saved = await runDb(() =>
+        db
+          .update(tiktokConnection)
+          .set({
+            encryptedTokens,
+            scopes: refreshed.value.scope || null,
+            accessExpiresAt: refreshed.value.accessExpiresAt,
+            refreshExpiresAt: refreshed.value.refreshExpiresAt,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(tiktokConnection.organizationId, organizationId),
+              eq(tiktokConnection.userId, userId),
+              eq(tiktokConnection.openId, current.openId),
+              eq(tiktokConnection.encryptedTokens, current.encryptedTokens)
+            )
+          )
+          .returning({ userId: tiktokConnection.userId })
+      ).catch(() => []);
+      if (saved.length !== 1) {
+        return null;
+      }
+      return {
+        accessToken: refreshed.value.accessToken,
+        openId: current.openId,
+        refreshed: true,
+      };
     }
-    const refreshed = await refreshAccessToken(current.refreshToken);
-    if (!refreshed.ok || refreshed.value.openId !== current.openId) return null;
-    const encryptedTokens = encryptGoogleDriveTokens(JSON.stringify({
-      accessToken: refreshed.value.accessToken,
-      refreshToken: refreshed.value.refreshToken,
-    }), key);
-    const saved = await runDb(() => db.update(tiktokConnection).set({
-      encryptedTokens,
-      scopes: refreshed.value.scope || null,
-      accessExpiresAt: refreshed.value.accessExpiresAt,
-      refreshExpiresAt: refreshed.value.refreshExpiresAt,
-      updatedAt: new Date(),
-    }).where(and(
-      eq(tiktokConnection.organizationId, organizationId),
-      eq(tiktokConnection.userId, userId),
-      eq(tiktokConnection.openId, current.openId),
-      eq(tiktokConnection.encryptedTokens, current.encryptedTokens),
-    )).returning({ userId: tiktokConnection.userId })).catch(() => []);
-    if (saved.length !== 1) return null;
-    return { accessToken: refreshed.value.accessToken, openId: current.openId, refreshed: true };
-  });
+  );
 }
 
 export async function deleteTiktokConnection(
@@ -250,11 +316,16 @@ export async function deleteTiktokConnection(
           eq(tiktokConnection.userId, userId)
         )
       );
-    const [remaining] = await db.select({ userId: tiktokConnection.userId })
-      .from(tiktokConnection).where(and(
-        eq(tiktokConnection.organizationId, organizationId),
-        eq(tiktokConnection.userId, userId),
-      )).limit(1);
+    const [remaining] = await db
+      .select({ userId: tiktokConnection.userId })
+      .from(tiktokConnection)
+      .where(
+        and(
+          eq(tiktokConnection.organizationId, organizationId),
+          eq(tiktokConnection.userId, userId)
+        )
+      )
+      .limit(1);
     return !remaining;
   } catch {
     return false;
