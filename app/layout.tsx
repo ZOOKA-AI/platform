@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { PwaRegister } from "@/components/pwa-register";
 import { SiteShell } from "@/components/site-shell";
 import { ThemeProvider } from "@/components/theme-provider";
 import { dirOf, getLang } from "@/lib/i18n";
@@ -131,7 +132,7 @@ export default async function RootLayout({
           disableTransitionOnChange
           enableSystem
         >
-          <SiteShell lang={lang} year={SITE_YEAR}>
+          <SiteShell lang={lang} pwaRegister={<PwaRegister />} year={SITE_YEAR}>
             {children}
           </SiteShell>
         </ThemeProvider>

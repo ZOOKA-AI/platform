@@ -1,10 +1,9 @@
-import { keyedItems } from "@/components/ui/keyed-items";
-
-("use client");
+"use client";
 
 import type { UseChatHelpers } from "@ai-sdk/react";
 import { type ReactNode, useRef, useState } from "react";
 import { z } from "zod";
+import { keyedItems } from "@/components/ui/keyed-items";
 import {
   type PlatformToolName,
   platformToolLabels,

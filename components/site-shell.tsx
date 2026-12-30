@@ -10,7 +10,6 @@ import { type ReactNode, Suspense } from "react";
 import { Toaster } from "sonner";
 import { GlobalSiteComponents } from "@/components/global-site-components";
 import { PwaInstallProvider } from "@/components/pwa-install";
-import { PwaRegister } from "@/components/pwa-register";
 import { SiteFooter } from "@/components/site-footer";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Lang } from "@/lib/i18n";
@@ -20,12 +19,15 @@ interface ShellProps {
   children: ReactNode;
   year: number;
   lang: Lang;
+  // RootLayout composes this server-only registration slot; only mount it on non-widget routes.
+  pwaRegister: ReactNode;
 }
 
 function RoutedShell({
   children,
   year,
-}: Pick<ShellProps, "children" | "year">) {
+  pwaRegister,
+}: Pick<ShellProps, "children" | "year" | "pwaRegister">) {
   const pathname = usePathname();
   if (isOrphansWidgetPath(pathname)) {
     return children;
@@ -36,7 +38,7 @@ function RoutedShell({
       <PwaInstallProvider>
         <SessionProvider>{children}</SessionProvider>
       </PwaInstallProvider>
-      <PwaRegister />
+      {pwaRegister}
       <GlobalSiteComponents year={year} />
     </>
   );
@@ -48,7 +50,11 @@ const pendingSession: SessionContextValue = {
   update: () => Promise.resolve(null),
 };
 
-function StaticShell({ children, year, lang }: ShellProps) {
+function StaticShell({
+  children,
+  year,
+  lang,
+}: Omit<ShellProps, "pwaRegister">) {
   if (
     typeof window !== "undefined" &&
     isOrphansWidgetPath(window.location.pathname)
@@ -67,7 +73,7 @@ function StaticShell({ children, year, lang }: ShellProps) {
   );
 }
 
-export function SiteShell({ children, year, lang }: ShellProps) {
+export function SiteShell({ children, year, lang, pwaRegister }: ShellProps) {
   return (
     <TooltipProvider>
       <Suspense
@@ -77,7 +83,9 @@ export function SiteShell({ children, year, lang }: ShellProps) {
           </StaticShell>
         }
       >
-        <RoutedShell year={year}>{children}</RoutedShell>
+        <RoutedShell pwaRegister={pwaRegister} year={year}>
+          {children}
+        </RoutedShell>
       </Suspense>
     </TooltipProvider>
   );
