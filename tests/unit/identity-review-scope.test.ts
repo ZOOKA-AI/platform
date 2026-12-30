@@ -28,11 +28,12 @@ function parsed(file: string) {
 // Simulate a checkout without the licensed module even inside trusted CI.
 // Only filename resolution is checked. The actual private file is never read.
 function withoutIdentity(config: ts.ParsedCommandLine) {
-  return ts.resolveModuleName(modulePath, source, config.options, {
+  const resolved = ts.resolveModuleName(modulePath, source, config.options, {
     ...ts.sys,
     fileExists: (path) =>
       resolve(path) !== generated && ts.sys.fileExists(path),
   }).resolvedModule?.resolvedFileName;
+  return resolved ? resolve(resolved) : undefined;
 }
 
 describe("Source-only type checks for the licensed identity", () => {
@@ -47,10 +48,21 @@ describe("Source-only type checks for the licensed identity", () => {
     expect(review.fileNames.toSorted()).toEqual(main.fileNames.toSorted());
     expect(review.options.noEmit).toBe(true);
     expect(review.options.strict).toBe(true);
-    expect(review.options).toEqual({
-      ...main.options,
-      configFilePath: resolve("tsconfig.review.json"),
-      rootDirs: [resolve("lib"), resolve("types/license-review")],
+    const { configFilePath, rootDirs, ...options } = review.options;
+    expect(typeof configFilePath === "string" && resolve(configFilePath)).toBe(
+      resolve("tsconfig.review.json")
+    );
+    expect(rootDirs?.map((root) => resolve(root))).toEqual([
+      resolve("lib"),
+      resolve("types/license-review"),
+    ]);
+    const {
+      configFilePath: _mainPath,
+      rootDirs: _mainRoots,
+      ...mainOptions
+    } = main.options;
+    expect(options).toEqual({
+      ...mainOptions,
       incremental: false,
     });
   });
