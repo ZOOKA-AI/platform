@@ -27,6 +27,7 @@ vi.mock("@/lib/ops/owner-alerts", () => ({
 }));
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
 vi.mock("@/lib/db/queries", () => ({
+  getWorkspaceBilling: async () => null,
   get db() {
     throw new Error(
       "shared connection used: the request escaped its tenant scope"
@@ -164,6 +165,7 @@ async function queue(
         title: `t${i}`,
         instruction: "inspect",
         createdBy: "owner",
+        actorUserId: nativeTaskUser(organizationId),
         payload,
       })
     );

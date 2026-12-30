@@ -23,6 +23,7 @@ const shared = vi.hoisted(() => ({ db: null as unknown }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
 vi.mock("@/lib/db/queries", () => ({
+  getWorkspaceBilling: async () => null,
   get db() {
     if (!shared.db) {
       throw new Error(
@@ -395,7 +396,7 @@ describe.skipIf(!ready)("workspace admission", () => {
           );
         }
         const refusal = await post();
-        assert.equal(refusal.status, 409);
+        assert.equal(refusal.status, 409, JSON.stringify(refusal.body));
         assert.equal(refusal.body.execution, null);
         assert.equal(refusal.body.outcome.error, "workspace_at_capacity");
         assert.equal(refusal.body.outcome.taskId, first);

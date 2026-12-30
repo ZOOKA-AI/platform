@@ -4,7 +4,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   isPublicChatTool,
   lockChatForPrivateSources,
@@ -13,6 +13,7 @@ import {
   getMessagesByChatId,
   updateChatVisibilityById,
 } from "@/lib/db/queries";
+import { TENANT_USER_SETTING } from "@/lib/db/tenant";
 import { runWithCommanderDb } from "@/lib/db/tenant-context";
 import { requireTestValue } from "@/tests/helpers/require-test-value";
 
@@ -236,11 +237,21 @@ describe.skipIf(!adminUrl)("concurrent PostgreSQL sharing admissions", () => {
       if (first === "privacy") {
         await client`INSERT INTO "Message_v2" ("chatId",parts) VALUES (${id},${JSON.stringify([{ type: "tool-mcp_client", output: "private" }])}::json)`;
         const read = (viewerId: string) =>
-          runWithCommanderDb(drizzle(client), () =>
-            getMessagesByChatId({ id, organizationId: org, viewerId })
-          );
-        expect(await read(peer)).toEqual([]);
-        expect(await read(owner)).toHaveLength(1);
+          drizzle(client).transaction(async (tx) => {
+            await tx.execute(
+              sql`select set_config(${TENANT_USER_SETTING}, ${viewerId}, true)`
+            );
+            return runWithCommanderDb(tx, () =>
+              getMessagesByChatId({ id, organizationId: org, viewerId })
+            );
+          });
+        vi.stubEnv("TENANT_RLS_ENABLED", "on");
+        try {
+          expect(await read(peer)).toEqual([]);
+          expect(await read(owner)).toHaveLength(1);
+        } finally {
+          vi.unstubAllEnvs();
+        }
       }
     });
   }
