@@ -1251,8 +1251,14 @@ export function workerCandidates(
   tool: string,
   requestedId?: string
 ) {
-  return db
-    .select({ id: agentTask.id })
+  if (tenantScopeEnabled() && !serviceConnectionAvailable()) {
+    throw new Error("task_dispatch_context_unavailable");
+  }
+  // The authenticated agent has a workspace, not the owner's session. The
+  // dispatch reader returns identifiers only, before work takes actor scope.
+  const source = tenantScopeEnabled() ? serviceDb() : db;
+  return source
+    .select({ id: agentTask.id, actorUserId: agentTask.actorUserId })
     .from(agentTask)
     .where(
       and(

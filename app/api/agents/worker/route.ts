@@ -93,21 +93,34 @@ async function POSTHandler(request: Request) {
   const step = admittedStep(agent.organizationId);
   const { tool, payload } = parsed.data;
   const requestedId = parsed.data.taskId;
-  const taskId = (
-    await step(() => workerCandidates(agent, tool, requestedId))
-  )[0]?.id;
-  if (!taskId && requestedId) {
+  let candidate:
+    | Awaited<ReturnType<typeof workerCandidates>>[number]
+    | undefined;
+  try {
+    [candidate] = await step(() => workerCandidates(agent, tool, requestedId));
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message === "task_dispatch_context_unavailable"
+    ) {
+      return reply({ error: "task_dispatch_context_unavailable" }, 503);
+    }
+    throw error;
+  }
+  if (!candidate && requestedId) {
     return reply({ error: "task_unavailable" }, 409);
   }
-  if (!taskId) {
+  if (!candidate) {
     return reply({ ok: true, ran: false, reason: "queue_empty" }, 200);
   }
 
+  const taskId = candidate.id;
+  const actorStep = admittedStep(agent.organizationId, candidate.actorUserId);
   const outcome = await runTask(agent, {
     taskId,
     tool,
     payload,
-    step,
+    step: actorStep,
     admission: () => admitWorkspaceRun(agent.organizationId),
   });
 
@@ -115,7 +128,7 @@ async function POSTHandler(request: Request) {
     {
       ok: outcome.ok,
       outcome,
-      execution: await step(() =>
+      execution: await actorStep(() =>
         executionReport(agent.organizationId, taskId)
       ),
     },

@@ -91,11 +91,15 @@ describe("every Commander route runs inside the tenant scope", () => {
         );
         assert.match(
           source,
-          /runTask\(agent, \{[^}]*step,\s*admission: \(\) => admitWorkspaceRun\(agent.organizationId\)/
+          /const actorStep = admittedStep\(\s*agent\.organizationId,\s*candidate\.actorUserId\s*\);/
         );
         assert.match(
           source,
-          /step\(\(\) =>\s+executionReport\(agent\.organizationId, taskId\)\s*\)/
+          /runTask\(agent, \{[^}]*step: actorStep,\s*admission: \(\) => admitWorkspaceRun\(agent.organizationId\)/
+        );
+        assert.match(
+          source,
+          /actorStep\(\(\) =>\s+executionReport\(agent\.organizationId, taskId\)\s*\)/
         );
         assert.deepEqual(
           source.match(

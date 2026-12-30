@@ -25,11 +25,16 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
 vi.mock("@/lib/db/queries", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/db/queries")>();
+  const { commanderActiveDb } = await import("@/lib/db/tenant-context");
   return {
     getWorkspaceBilling: async () => nativeTaskBilling(),
     reserveWorkspaceUsage: actual.reserveWorkspaceUsage,
     settleWorkspaceUsageReservation: actual.settleWorkspaceUsageReservation,
     get db() {
+      const scoped = commanderActiveDb();
+      if (scoped) {
+        return scoped;
+      }
       if (!shared.db) {
         throw new Error(
           "shared connection used: the request escaped its tenant scope"
