@@ -19,6 +19,7 @@ interface Project {
 }
 interface Deployment {
   uid?: string;
+  projectId?: string;
   name?: string;
   url?: string;
   state?: string;
@@ -68,40 +69,93 @@ export const vercelDeploymentInspect: WorkerTool = {
         error: `vercel_${projectsResponse.status}`,
       };
     }
-    const projectsBody = (await projectsResponse.json()) as {
+    const projectsBody = (await projectsResponse.json().catch(() => null)) as {
       projects?: Project[];
-    };
-    const projects = projectsBody.projects ?? [];
-
+    } | null;
+    if (!Array.isArray(projectsBody?.projects)) {
+      return {
+        ok: false,
+        error: "vercel_invalid_projects",
+        summary: "Vercel returned an invalid project list.",
+      };
+    }
+    const projects = projectsBody.projects;
     const wanted =
       typeof payload.project === "string"
-        ? payload.project.toLowerCase()
+        ? payload.project.trim().toLowerCase()
         : null;
-    const project = wanted
-      ? projects.find((p) => (p.name ?? "").toLowerCase() === wanted)
-      : projects[0];
+    const wantedId =
+      typeof payload.projectId === "string" ? payload.projectId.trim() : null;
+    if (
+      (payload.project !== undefined && !wanted) ||
+      (payload.projectId !== undefined && !wantedId)
+    ) {
+      return {
+        ok: false,
+        error: "project_selector_invalid",
+        summary: "Specify a valid Vercel project name or ID.",
+      };
+    }
+    if (!wanted && !wantedId && projects.length > 1) {
+      return {
+        ok: false,
+        error: "project_selection_required",
+        summary: "Specify which authorized Vercel project to inspect.",
+      };
+    }
+    const project = projects.find(
+      (p) =>
+        (!wanted || (p.name ?? "").toLowerCase() === wanted) &&
+        (!wantedId || p.id === wantedId)
+    );
     if (!project) {
       return {
         ok: false,
-        summary: wanted
-          ? `Project ${wanted} is not visible to this credential.`
-          : "No projects visible.",
-        error: wanted ? "project_not_authorized" : "no_projects",
+        error: wanted || wantedId ? "project_not_authorized" : "no_projects",
+        summary: "The requested project is not visible to this credential.",
       };
     }
-
-    let deployments: Deployment[] = [];
-    if (project.id) {
-      const deploymentsResponse = await fetchImpl(
-        `${base}/v6/deployments?projectId=${encodeURIComponent(project.id)}&limit=5`,
-        { headers, signal }
-      );
-      if (deploymentsResponse.ok) {
-        const body = (await deploymentsResponse.json()) as {
-          deployments?: Deployment[];
-        };
-        deployments = body.deployments ?? [];
-      }
+    if (!project.id) {
+      return {
+        ok: false,
+        error: "vercel_invalid_project",
+        summary: "Vercel did not return a project ID.",
+      };
+    }
+    const deploymentsResponse = await fetchImpl(
+      `${base}/v6/deployments?projectId=${encodeURIComponent(project.id)}&limit=5`,
+      { headers, signal }
+    );
+    if (!deploymentsResponse.ok) {
+      return {
+        ok: false,
+        error: `vercel_${deploymentsResponse.status}`,
+        summary: `Vercel refused deployment inspection (${deploymentsResponse.status}).`,
+      };
+    }
+    const body = (await deploymentsResponse.json().catch(() => null)) as {
+      deployments?: Deployment[];
+    } | null;
+    if (!Array.isArray(body?.deployments)) {
+      return {
+        ok: false,
+        error: "vercel_invalid_deployments",
+        summary: "Vercel returned an invalid deployment list.",
+      };
+    }
+    const deployments = body.deployments;
+    if (
+      deployments.some(
+        (deployment) =>
+          deployment.projectId !== undefined &&
+          deployment.projectId !== project.id
+      )
+    ) {
+      return {
+        ok: false,
+        error: "vercel_project_mismatch",
+        summary: "Vercel returned deployments outside the selected project.",
+      };
     }
 
     const summary = redact(

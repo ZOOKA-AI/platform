@@ -75,8 +75,10 @@ describe.skipIf(!ready)("real end-to-end chain", () => {
     // Only explicitly supplied credentials for this isolated actor are used.
     const github = process.env.LIVE_GITHUB_TOKEN;
     const vercel = process.env.LIVE_VERCEL_TOKEN;
-    if (!github || !vercel) {
-      throw new Error("E2E_LIVE requires both personal test credentials");
+    if (!github || !vercel || !process.env.LIVE_VERCEL_PROJECT_ID) {
+      throw new Error(
+        "E2E_LIVE requires both personal test credentials and an explicit Vercel project ID"
+      );
     }
     await seedNativePersonalToken(admin, ORG_A, github);
     await admin`insert into personal_integration_connection
@@ -223,8 +225,11 @@ describe.skipIf(!ready)("real end-to-end chain", () => {
       createTask({
         organizationId: ORG_A,
         title: "Inspect deployments",
-        instruction: "List recent deployments",
+        instruction:
+          "List recent deployments for the explicit QA-authorized project",
         createdBy: "owner",
+        actorUserId: USER_A,
+        payload: { projectId: process.env.LIVE_VERCEL_PROJECT_ID },
       })
     );
     const result = await runScheduler({
@@ -253,5 +258,13 @@ describe.skipIf(!ready)("real end-to-end chain", () => {
       `vercel tool failed: ${result.outcomes[0]?.error}`
     );
     assert.equal(report?.status, "succeeded");
+    assert.ok(report?.evidenceRef?.startsWith("execution:"));
+    const evidence = JSON.parse(stored?.evidence ?? "null");
+    assert.equal(evidence?.tool, "vercel_deployment_inspect");
+    assert.equal(
+      evidence?.result?.project?.id,
+      process.env.LIVE_VERCEL_PROJECT_ID
+    );
+    assert.ok(Array.isArray(evidence?.result?.deployments));
   }, 90_000);
 });
