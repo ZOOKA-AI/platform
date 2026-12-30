@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, test, vi } from "vitest";
+import {
+  assertLiveFixtureTarget,
+  requireLiveFixtureConfiguration,
+} from "../helpers/live-fixture-target";
 import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";
 
 /**
@@ -52,7 +57,8 @@ import {
 
 const ADMIN = process.env.ZOOKA_TEST_PG_ADMIN;
 const RUNTIME = process.env.ZOOKA_TEST_PG_RUNTIME;
-const ready = Boolean(ADMIN && RUNTIME);
+const ready = Boolean(ADMIN && RUNTIME) || process.env.WORKER_LIVE === "1";
+let liveRepo: string | undefined;
 
 const ORG_A = "11111111-1111-4111-8111-111111111111";
 const ORG_B = "22222222-2222-4222-8222-222222222222";
@@ -161,15 +167,21 @@ async function newTask(
 
 describe.skipIf(!ready)("execution worker", () => {
   beforeAll(async () => {
+    const fixture =
+      process.env.WORKER_LIVE === "1"
+        ? requireLiveFixtureConfiguration(process.env, "worker")
+        : undefined;
+    liveRepo = fixture?.repo;
     process.env.TENANT_RLS_ENABLED = "on";
     process.env.DATABASE_URL_TENANT = RUNTIME as string;
     process.env.DATABASE_URL_SERVICE = ADMIN as string;
     process.env.WORKER_GITHUB_ALLOWED_REPOS =
       "zooka-ai/platform,zooka-ai/chatbot";
     // Local test key only: no production value is read, echoed or stored.
-    process.env.TOKEN_ENCRYPTION_KEY =
-      process.env.TOKEN_ENCRYPTION_KEY ??
-      Buffer.alloc(32, 7).toString("base64");
+    process.env.TOKEN_ENCRYPTION_KEY = fixture
+      ? randomBytes(32).toString("base64")
+      : (process.env.TOKEN_ENCRYPTION_KEY ??
+        Buffer.alloc(32, 7).toString("base64"));
     // Offline tests get a fake credential; a live run keeps the real one.
     // Offline runs are single-tenant by declaration: there is no workspace
     // connection in this database, so the platform credential is the only route.
@@ -181,6 +193,15 @@ describe.skipIf(!ready)("execution worker", () => {
         process.env.GITHUB_ACCESS_TOKEN ?? `ghp_${"a".repeat(36)}`;
     }
     admin = postgres(ADMIN as string, { max: 2 });
+    if (fixture) {
+      await assertLiveFixtureTarget(admin, fixture.name);
+      const runtime = postgres(RUNTIME as string, { max: 1 });
+      try {
+        await assertLiveFixtureTarget(runtime, fixture.name);
+      } finally {
+        await runtime.end({ timeout: 5 });
+      }
+    }
     await admin.unsafe("select pg_advisory_lock(727272)");
 
     await assertNativeFixtureIntegrity(admin);
@@ -1181,19 +1202,23 @@ describe.skipIf(!ready)("execution worker", () => {
     timeout: 60_000,
   }, async () => {
     const token = process.env.WORKER_GITHUB_TOKEN;
+    assert.ok(
+      liveRepo,
+      "The live test requires an explicitly scoped repository"
+    );
     assert.ok(token, "The live test requires its own GitHub credential");
     await seedNativePersonalToken(admin, ORG_A, token);
     const task = await newTask(ORG_A, {
       payload: {
         tool: "github_repo_inspect",
-        repo: "zooka-ai/platform",
+        repo: liveRepo,
         paths: ["package.json"],
       },
     });
     const outcome = await runTask(agentA, {
       taskId: task.id,
       tool: "github_repo_inspect",
-      payload: { repo: "zooka-ai/platform", paths: ["package.json"] },
+      payload: { repo: liveRepo, paths: ["package.json"] },
       // real fetch, real api.github.com, read-only
     });
     const report = await withCommanderScope(ORG_A, () =>

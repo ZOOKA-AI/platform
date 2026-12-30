@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, test, vi } from "vitest";
+import {
+  assertLiveFixtureTarget,
+  requireLiveFixtureConfiguration,
+} from "../helpers/live-fixture-target";
 import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";
 import { requireTestMethod } from "./require-test-fixture";
 
@@ -36,7 +41,7 @@ import {
 
 const ADMIN = process.env.ZOOKA_TEST_PG_ADMIN;
 const RUNTIME = process.env.ZOOKA_TEST_PG_RUNTIME;
-const ready = Boolean(ADMIN && RUNTIME && process.env.E2E_LIVE === "1");
+const ready = process.env.E2E_LIVE === "1";
 
 const ORG_A = "11111111-1111-4111-8111-111111111111";
 const AGENT_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -46,21 +51,31 @@ function withCommanderScope<T>(organizationId: string, work: () => Promise<T>) {
 }
 
 let admin: ReturnType<typeof postgres>;
+let liveRepo: string;
 
 describe.skipIf(!ready)("real end-to-end chain", () => {
   beforeAll(async () => {
+    // All credentials and local disposable binding must pass before any write.
+    const fixture = requireLiveFixtureConfiguration(process.env, "e2e");
+    liveRepo = fixture.repo;
     process.env.TENANT_RLS_ENABLED = "on";
     process.env.DATABASE_URL_TENANT = RUNTIME as string;
     process.env.DATABASE_URL_SERVICE = ADMIN as string;
     process.env.DATABASE_URL_PLATFORM = ADMIN as string;
-    process.env.WORKER_GITHUB_ALLOWED_REPOS = "zooka-ai/chatbot";
+    process.env.WORKER_GITHUB_ALLOWED_REPOS = liveRepo;
     delete process.env.WORKER_ALLOW_SHARED_CREDENTIAL;
     process.env.SCHEDULER_TOOL = "github_repo_inspect";
-    process.env.TOKEN_ENCRYPTION_KEY =
-      process.env.TOKEN_ENCRYPTION_KEY ??
-      Buffer.alloc(32, 7).toString("base64");
+    // Ephemeral key for real test credentials; never inherit a production key.
+    process.env.TOKEN_ENCRYPTION_KEY = randomBytes(32).toString("base64");
 
     admin = postgres(ADMIN as string, { max: 1 });
+    await assertLiveFixtureTarget(admin, fixture.name);
+    const runtime = postgres(RUNTIME as string, { max: 1 });
+    try {
+      await assertLiveFixtureTarget(runtime, fixture.name);
+    } finally {
+      await runtime.end({ timeout: 5 });
+    }
     await admin.unsafe("select pg_advisory_lock(727272)");
     await assertNativeFixtureIntegrity(admin);
     await admin`delete from "SchedulerRun"`;
@@ -99,12 +114,12 @@ describe.skipIf(!ready)("real end-to-end chain", () => {
       createTask({
         organizationId: ORG_A,
         title: "Inspect the authorised repository",
-        instruction: "Read zooka-ai/chatbot metadata and package.json",
+        instruction: `Read ${liveRepo} metadata and package.json`,
         createdBy: "owner",
         actorUserId: USER_A,
         payload: {
           tool: "github_repo_inspect",
-          repo: "zooka-ai/chatbot",
+          repo: liveRepo,
           paths: ["package.json"],
         },
       })
@@ -152,11 +167,15 @@ describe.skipIf(!ready)("real end-to-end chain", () => {
   }, 90_000);
 
   test("an Agent-mode chat command becomes real work and a verified result", async () => {
+    // A live fixture heartbeat makes this a deterministic queue/scheduler path.
+    // It prevents the in-process background worker from racing this explicit pass.
+    await admin`update "AgentIdentity" set "lastSeenAt" = now() where id = ${AGENT_A}`;
     // What the model can actually call in a conversation: create, then read.
     const tools = createCommanderTools({
       organizationId: ORG_A,
-      userId: "owner-user-1",
+      userId: USER_A,
       canManage: true,
+      agentAccessAuthorized: true,
     });
     const queued = (await requireTestMethod(
       tools.createExecutionTask,
@@ -164,8 +183,8 @@ describe.skipIf(!ready)("real end-to-end chain", () => {
     )(
       {
         title: "Report the authorised repository state",
-        instruction:
-          "Read zooka-ai/chatbot metadata and report branch, size and last push",
+        instruction: `Read ${liveRepo} metadata and report branch, size and last push`,
+        payload: { tool: "github_repo_inspect", repo: liveRepo },
       },
       { toolCallId: "chat-1", messages: [] } as never
     )) as { ok: boolean; taskId: string; status: string };
