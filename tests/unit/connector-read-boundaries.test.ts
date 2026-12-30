@@ -359,19 +359,20 @@ describe("public connector credentials cannot choose an API action or network ho
       expect(m.transport).not.toHaveBeenCalled();
     }
   );
-  it.each(["validate", "read", "write"])("keeps personal n8n %s outside private networks even when the image engine opts in", async (operation) => {
+  it.each(["validate", "read"])("keeps personal n8n %s outside private networks even when the image engine opts in", async (operation) => {
     vi.stubEnv("COMFYUI_ALLOW_PRIVATE_NETWORK", "true");
     m.resolve.mockResolvedValue(["127.0.0.1"]);
     m.n8n.mockResolvedValue({ baseUrl: "https://synthetic-n8n.example.invalid", apiKey: "synthetic-n8n-key" });
     if (operation === "validate") {
       expect(await validateN8nCredentials("https://synthetic-n8n.example.invalid", "synthetic-n8n-key")).toMatchObject({ ok: false });
-    } else if (operation === "read") {
-      expect(await buildN8nAdminOverview("workspace-a", undefined, connectorActorPhase("workspace-a"))).toMatchObject({ probeError: "blocked_destination" });
     } else {
-      const result = await createN8nTools("workspace-a", "synthetic-user").runN8nWorkflow.execute?.({ webhookPath: "/webhook/synthetic" }, { toolCallId: "synthetic-call", messages: [] });
-      expect(result).toMatchObject({ ok: false, error: "unreachable" });
+      expect(await buildN8nAdminOverview("workspace-a", undefined, connectorActorPhase("workspace-a"))).toMatchObject({ probeError: "blocked_destination" });
     }
     expect(m.transport).not.toHaveBeenCalled();
+  });
+
+  it("exposes listing without the retired arbitrary webhook tool", () => {
+    expect(Object.keys(createN8nTools("workspace-a", "synthetic-user"))).toEqual(["listN8nWorkflows"]);
   });
 
 });

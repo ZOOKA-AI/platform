@@ -1638,12 +1638,12 @@ export async function replaceChatApprovalPart(args: ChatApprovalTransition) {
 export async function getMessagesByChatId({
   id,
   organizationId,
-  viewerId,
+  viewerId: expectedViewerId,
   latestOnly = false,
 }: {
   id: string;
   organizationId: string;
-  viewerId: string;
+  viewerId?: string;
   latestOnly?: boolean;
 }) {
   try {
@@ -1679,6 +1679,9 @@ export async function getMessagesByChatId({
           eq(message.chatId, id),
           eq(chat.organizationId, organizationId),
           isNull(chat.deletedAt),
+          expectedViewerId === undefined
+            ? undefined
+            : sql`${viewerId}::text = ${expectedViewerId}`,
           or(eq(chat.userId, viewerId), publicChat())
         )
       )

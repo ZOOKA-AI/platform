@@ -46,6 +46,7 @@ function render(
 ) {
   return renderToStaticMarkup(
     createElement(ToolExecutionCard, {
+      chatId: "synthetic-chat",
       part: {
         type: "tool-runCode",
         toolCallId: "call",

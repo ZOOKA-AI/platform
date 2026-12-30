@@ -100,6 +100,7 @@ function PureMessages({
                   status === "streaming" && messages.length - 1 === index
                 }
                 isReadonly={isReadonly}
+                lang={lang}
                 message={message}
                 onRetryDraft={
                   status === "ready" && !isReadonly ? onRetryDraft : undefined

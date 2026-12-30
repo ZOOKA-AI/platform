@@ -2,7 +2,10 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 const syntheticIdentity = process.env.ZOOKA_LOCAL_TEST_IDENTITY === "1";
-if (syntheticIdentity && (process.env.CI || process.env.ZOOKA_ACCEPTANCE_REQUIRED === "1")) {
+if (
+  syntheticIdentity &&
+  (process.env.CI || process.env.ZOOKA_ACCEPTANCE_REQUIRED === "1")
+) {
   throw new Error("Synthetic identity is only available for local unit tests.");
 }
 
@@ -10,7 +13,14 @@ export default defineConfig({
   resolve: {
     alias: {
       ...(syntheticIdentity
-        ? { "./brand-identity.generated": fileURLToPath(new URL("./tests/support/synthetic-legal-identity.ts", import.meta.url)) }
+        ? {
+            "./brand-identity.generated": fileURLToPath(
+              new URL(
+                "./tests/support/synthetic-legal-identity.ts",
+                import.meta.url
+              )
+            ),
+          }
         : {}),
       "@": fileURLToPath(new URL(".", import.meta.url)),
       // Route and page modules carry the "server-only" guard. Tests import them

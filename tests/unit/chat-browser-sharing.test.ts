@@ -378,6 +378,7 @@ it("hides runCode approval details in read-only views", () => {
   const render = (isReadonly: boolean) =>
     renderToStaticMarkup(
       createElement(ToolExecutionCard, {
+        chatId: id,
         part: {
           type: "tool-runCode",
           toolCallId: "run",

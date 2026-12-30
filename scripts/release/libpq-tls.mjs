@@ -14,16 +14,22 @@ async function protectDirectory(directory) {
   }
 
   const system32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
-  const { stdout } = await run(join(system32, "whoami.exe"), ["/user", "/fo", "csv", "/nh"], {
-    windowsHide: true,
-  });
+  const { stdout } = await run(
+    join(system32, "whoami.exe"),
+    ["/user", "/fo", "csv", "/nh"],
+    {
+      windowsHide: true,
+    }
+  );
   const sid = /"(S-1-\d+(?:-\d+)+)"\s*$/.exec(stdout)?.[1];
   if (!sid) {
     throw new Error("libpq_tls_windows_sid_missing");
   }
-  await run(join(system32, "icacls.exe"), [
-    directory, "/grant:r", `*${sid}:(OI)(CI)F`, "/inheritance:r",
-  ], { windowsHide: true });
+  await run(
+    join(system32, "icacls.exe"),
+    [directory, "/grant:r", `*${sid}:(OI)(CI)F`, "/inheritance:r"],
+    { windowsHide: true }
+  );
 }
 
 /**

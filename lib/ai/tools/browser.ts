@@ -99,7 +99,8 @@ export function createBrowserTools({
       const resumed = await ensureLiveBrowser({
         sessionId: row.id,
         organizationId,
-        lookupBinding: () => runDb(() => sessionTarget(organizationId, row.id, userId)),
+        lookupBinding: () =>
+          runDb(() => sessionTarget(organizationId, row.id, userId)),
       });
       if (!resumed.ok) {
         throw new Error("browser_unavailable");
@@ -107,7 +108,9 @@ export function createBrowserTools({
       if (resumed.adopted === "already_live") {
         return row;
       }
-      const fresh = await runDb(() => getSession(organizationId, row.id, userId));
+      const fresh = await runDb(() =>
+        getSession(organizationId, row.id, userId)
+      );
       if (!fresh || fresh.ownerId !== userId) {
         throw new Error("session_unavailable");
       }
@@ -132,7 +135,8 @@ export function createBrowserTools({
       runDb,
     });
     return (
-      (await runDb(() => getSession(organizationId, created.id, userId))) ?? created
+      (await runDb(() => getSession(organizationId, created.id, userId))) ??
+      created
     );
   }
 
@@ -187,7 +191,7 @@ export function createBrowserTools({
           await finishBrowserStep(organizationId, session.id, userId, result);
         }
         await appendEvent({
-      ownerId: userId,
+          ownerId: userId,
           organizationId,
           sessionId: session.id,
           kind,
@@ -265,7 +269,7 @@ export function createBrowserTools({
           }
           const evidence = await runDb(() =>
             recordEvidence({
-      ownerId: userId,
+              ownerId: userId,
               organizationId,
               sessionId,
               label: label ?? "frame",

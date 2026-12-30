@@ -202,7 +202,7 @@ describe("0084 personal browser sessions", () => {
     const session = await sessionFor();
     const caller = { organizationId: ORG, userId: B, role };
     await expect(admin(() => browser.controlSession({ caller, sessionId: session.id, action: "start" }))).rejects.toThrow("session_not_found");
-    await expect(admin(() => browser.applyInput({ caller, sessionId: session.id, command: { kind: "type", text: "synthetic" } }))).rejects.toThrow("session_not_found");
+    await expect(admin(() => browser.applyInput({ caller, sessionId: session.id, generation: "synthetic-other-generation", command: { kind: "type", text: "synthetic" } }))).rejects.toThrow("session_not_found");
     await expect(admin(() => browser.recoverSession({ caller, sessionId: session.id }))).rejects.toThrow("session_not_found");
     await expect(admin(() => browser.expireSession(ORG, session.id, B))).rejects.toThrow("session_not_found");
     expect(state.runtime).not.toHaveBeenCalled();

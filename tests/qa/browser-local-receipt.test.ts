@@ -42,6 +42,10 @@ async function setupStorage(pg: PGlite) {
       }
     }
   }
+  await pg.exec(`
+    create table "OrganizationMember" ("organizationId" uuid, "userId" uuid);
+    alter table "AgentTask" add column "actorUserId" uuid;
+  `);
   store.db = drizzle(pg, { schema });
 }
 
@@ -89,10 +93,14 @@ test("creates one local receipt, isolates it, and honors human handoff and stop"
     const { controlSession, listEvidence, listEvents, getSession } =
       await import("@/lib/browser/sessions");
     const caller = {
-      organizationId: "qa-local-a",
-      userId: "qa-user",
+      organizationId: randomUUID(),
+      userId: randomUUID(),
       role: "member",
     };
+    const otherWorkspace = randomUUID();
+    await pg.query('insert into "OrganizationMember" values ($1, $2), ($3, $2)', [
+      caller.organizationId, caller.userId, otherWorkspace,
+    ]);
     const tools = createBrowserTools(caller);
     const url = `http://127.0.0.1:${address.port}/`;
     const page = await invoke(tools.browserNavigate, { url });
@@ -105,7 +113,7 @@ test("creates one local receipt, isolates it, and honors human handoff and stop"
     const shot = await invoke(tools.browserScreenshot, {
       label: "local-fixture",
     });
-    const evidence = await listEvidence(caller.organizationId, sessionId);
+    const evidence = await listEvidence(caller.organizationId, sessionId, caller.userId);
     expect(evidence).toHaveLength(1);
     const [row] = evidence;
     expect(shot).toMatchObject({
@@ -118,10 +126,10 @@ test("creates one local receipt, isolates it, and honors human handoff and stop"
     const png = await readFile(row.path);
     expect(png.length).toBe(row.bytes);
     expect(png.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
-    expect(await listEvidence("qa-local-b", sessionId)).toEqual([]);
-    expect(await getSession("qa-local-b", sessionId)).toBeNull();
+    expect(await listEvidence(otherWorkspace, sessionId, caller.userId)).toEqual([]);
+    expect(await getSession(otherWorkspace, sessionId, caller.userId)).toBeNull();
     expect(
-      (await listEvents(caller.organizationId, sessionId))
+      (await listEvents(caller.organizationId, sessionId, caller.userId))
         .map((e) => e.kind)
         .slice(-3)
     ).toEqual(["navigate", "read", "screenshot"]);
@@ -132,7 +140,7 @@ test("creates one local receipt, isolates it, and honors human handoff and stop"
     });
     await controlSession({ caller, sessionId, action: "stop" });
     expect(runtime.activeSessions()).toBe(0);
-    expect((await getSession(caller.organizationId, sessionId))?.status).toBe(
+    expect((await getSession(caller.organizationId, sessionId, caller.userId))?.status).toBe(
       "stopped"
     );
   } finally {

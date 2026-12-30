@@ -61,19 +61,36 @@ beforeAll(async () => {
     INSERT INTO "AgentTask" VALUES
       ('${task}', '${workspace}', '${sessionOwner}'), ('${managerTask}', '${workspace}', '${manager}');
   `);
-  await pg.exec(readFileSync("lib/db/migrations/pending/0043_browser_sessions.sql", "utf8"));
-  await pg.query(`
+  await pg.exec(
+    readFileSync("lib/db/migrations/pending/0043_browser_sessions.sql", "utf8")
+  );
+  await pg.query(
+    `
     INSERT INTO "BrowserSession" (id,"organizationId","ownerId","taskId",status,"expiresAt") VALUES
       ($1,$4,$5,$7,'stopped', now() + interval '10 minutes'),
       ($2,$4,$6,$7,'stopped', now() + interval '10 minutes'),
       ($3,$4,$5,$8,'stopped', now() + interval '10 minutes')
-  `, [session, legacySession, inconsistentSession, workspace, sessionOwner, legacyAgent, task, managerTask]);
+  `,
+    [
+      session,
+      legacySession,
+      inconsistentSession,
+      workspace,
+      sessionOwner,
+      legacyAgent,
+      task,
+      managerTask,
+    ]
+  );
   const path = join(directory, "fixture.png");
   writeFileSync(path, image);
-  await pg.query(`
+  await pg.query(
+    `
     INSERT INTO "BrowserEvidence"(id,"organizationId","sessionId",label,path,bytes)
     VALUES ($1,$2,$3,'fixture',$4,$5)
-  `, [evidenceId, workspace, session, path, image.length]);
+  `,
+    [evidenceId, workspace, session, path, image.length]
+  );
 });
 
 afterAll(async () => {
@@ -81,22 +98,34 @@ afterAll(async () => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-const request = (body?: object) => new Request("https://example.test/", body && {
-  method: "POST",
-  headers: { "content-type": "application/json" },
-  body: JSON.stringify(body),
-});
+const request = (body?: object) =>
+  new Request(
+    "https://example.test/",
+    body && {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }
+  );
 const context = (id: string) => ({ params: Promise.resolve({ id }) });
-const evidenceContext = { params: Promise.resolve({ id: session, evidenceId }) };
+const evidenceContext = {
+  params: Promise.resolve({ id: session, evidenceId }),
+};
 
 it("lets the authenticated task actor see their own session and evidence", async () => {
   actor = { userId: sessionOwner, role: "member", organizationId: workspace };
-  expect((await (await list(request())).json()).sessions.map(({ id }: { id: string }) => id)).toEqual([session]);
+  expect(
+    (await (await list(request())).json()).sessions.map(
+      ({ id }: { id: string }) => id
+    )
+  ).toEqual([session]);
   expect((await detail(request(), context(session))).status).toBe(200);
   const screenshot = await evidence(request(), evidenceContext);
   expect(screenshot.status).toBe(200);
   expect(Buffer.from(await screenshot.arrayBuffer())).toEqual(image);
-  expect((await detail(request(), context(inconsistentSession))).status).toBe(404);
+  expect((await detail(request(), context(inconsistentSession))).status).toBe(
+    404
+  );
 });
 
 it("refuses old worker ownership and denies admins, other members and other workspaces", async () => {
@@ -110,11 +139,16 @@ it("refuses old worker ownership and denies admins, other members and other work
     expect(await (await list(request())).json()).toEqual({ sessions: [] });
     for (const id of [session, legacySession, inconsistentSession]) {
       expect((await detail(request(), context(id))).status).toBe(404);
-      expect((await control(request({ action: "stop" }), context(id))).status).toBe(404);
+      expect(
+        (await control(request({ action: "stop" }), context(id))).status
+      ).toBe(404);
     }
     expect((await evidence(request(), evidenceContext)).status).toBe(404);
     expect((await frame(request(), context(session))).status).toBe(404);
-    expect((await input(request({ kind: "scroll", deltaY: 100 }), context(session))).status).toBe(404);
+    expect(
+      (await input(request({ kind: "scroll", deltaY: 100 }), context(session)))
+        .status
+    ).toBe(404);
     expect((await recover(request({}), context(session))).status).toBe(404);
   }
 });

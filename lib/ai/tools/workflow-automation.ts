@@ -116,7 +116,7 @@ function platformAuthority({
       }),
     readSecret: (name) =>
       runDb(() => getWorkspaceSecretValue(organizationId, name)),
-    n8nCredentials: () => runDb(() => getN8nCredentials(organizationId)),
+    n8nCredentials: () => runDb(() => getN8nCredentials(organizationId, userId)),
     verifiedCostEvidence: async () =>
       process.env.ZOOKA_N8N_UNMETERED_DELIVERIES ?? null,
     claim: (externalId, fingerprint) =>

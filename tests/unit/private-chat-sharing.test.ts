@@ -21,7 +21,8 @@ const migration = readFileSync(
 const schema = `CREATE TABLE "Chat" (id uuid PRIMARY KEY, "organizationId" uuid, "userId" uuid,
   "deletedAt" timestamp, visibility text NOT NULL);
   CREATE TABLE "Message_v2" (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "chatId" uuid,
-  role text DEFAULT 'assistant', parts json, attachments json DEFAULT '[]', "createdAt" timestamp DEFAULT now());`;
+  role text DEFAULT 'assistant', parts json, attachments json DEFAULT '[]', "createdAt" timestamp DEFAULT now());
+  CREATE TABLE "BrowserEvent" ("organizationId" varchar(64), kind text, detail jsonb);`;
 
 describe("sharing policy for stored conversation parts", () => {
   const pg = new PGlite();
@@ -158,13 +159,13 @@ describe.skipIf(!adminUrl)("concurrent PostgreSQL sharing admissions", () => {
       const id = randomUUID();
       await client`INSERT INTO "Chat"(id,"organizationId","userId",visibility) VALUES(${id},${org},${owner},'private')`;
       const mark = () => lockChatForPrivateSources(id, org, owner);
-      const share = () =>
-        updateChatVisibilityById({
+      const share = async () =>
+        (await updateChatVisibilityById({
           chatId: id,
           organizationId: org,
           userId: owner,
           visibility: "public",
-        });
+        })) === "public";
       const winner = first === "privacy" ? mark : share,
         loser = first === "privacy" ? share : mark;
       let announce!: () => void, release!: () => void;

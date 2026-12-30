@@ -364,5 +364,5 @@ test("wrong or missing displayed workspace refuses disconnect without changing e
   }
   expect(disconnectIntegration).not.toHaveBeenCalled();
   expect(deleteOAuthConnection).not.toHaveBeenCalled();
-  expect(transaction).not.toHaveBeenCalled();
+  expect(runInTenantPhase).not.toHaveBeenCalled();
 });
