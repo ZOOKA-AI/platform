@@ -35,6 +35,7 @@ export interface RunnableCandidate {
   id: string;
   organizationId: string;
   createdAt: Date;
+  queueTime: string;
   payload: Record<string, unknown> | null;
   title: string | null;
   instruction: string | null;
@@ -80,12 +81,22 @@ const latestApprovalPending = sql<boolean>`coalesce((
 export async function workspaceQueue(
   organizationId: string,
   limit: number,
-  viewerUserId?: string | null
+  viewerUserId?: string | null,
+  includeWorkspaceOnly = true
 ): Promise<WorkspaceQueue> {
   const db = tenantDb();
   if (await isEmergencyStopped(organizationId)) {
     return { organizationId, stopped: true, runnable: [], waitingApproval: 0 };
   }
+  const viewer =
+    viewerUserId === undefined
+      ? undefined
+      : viewerUserId === null
+        ? isNull(agentTask.actorUserId)
+        : or(
+            eq(agentTask.actorUserId, viewerUserId),
+            includeWorkspaceOnly ? isNull(agentTask.actorUserId) : undefined
+          );
   const runnable =
     limit > 0
       ? await db
@@ -93,6 +104,7 @@ export async function workspaceQueue(
             id: agentTask.id,
             organizationId: agentTask.organizationId,
             createdAt: agentTask.createdAt,
+            queueTime: sql<string>`to_char(${agentTask.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
             payload: agentTask.payload,
             title: agentTask.title,
             instruction: agentTask.instruction,
@@ -112,14 +124,7 @@ export async function workspaceQueue(
                   WORKSPACE_ONLY_TASKS
                 )
               ),
-              viewerUserId === undefined
-                ? undefined
-                : viewerUserId === null
-                  ? isNull(agentTask.actorUserId)
-                  : or(
-                      eq(agentTask.actorUserId, viewerUserId),
-                      isNull(agentTask.actorUserId)
-                    )
+              viewer
             )
           )
           .orderBy(asc(agentTask.createdAt), asc(agentTask.id))
@@ -132,7 +137,8 @@ export async function workspaceQueue(
       and(
         eq(agentTask.organizationId, organizationId),
         eq(agentTask.status, "pending"),
-        latestApprovalPending
+        latestApprovalPending,
+        viewer
       )
     );
   return {

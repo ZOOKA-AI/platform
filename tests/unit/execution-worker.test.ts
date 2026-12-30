@@ -15,14 +15,19 @@ import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrit
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
-vi.mock("@/lib/db/queries", () => ({
-  getWorkspaceBilling: async () => null,
-  get db() {
-    throw new Error(
-      "shared connection used: the request escaped its tenant scope"
-    );
-  },
-}));
+vi.mock("@/lib/db/queries", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/db/queries")>();
+  return {
+    getWorkspaceBilling: async () => nativeTaskBilling(),
+    reserveWorkspaceUsage: actual.reserveWorkspaceUsage,
+    settleWorkspaceUsageReservation: actual.settleWorkspaceUsageReservation,
+    get db() {
+      throw new Error(
+        "shared connection used: the request escaped its tenant scope"
+      );
+    },
+  };
+});
 
 import {
   cancelTask,
@@ -34,6 +39,7 @@ import { withCommanderScope as realCommanderScope } from "@/lib/agents/commander
 import { executionReport, runTask, WORKER_TOOLS } from "@/lib/agents/worker";
 import { reclaimExpiredLeases } from "@/lib/agents/worker-lease";
 import {
+  nativeTaskBilling,
   nativeTaskUser,
   seedNativePersonalToken,
   seedNativeTaskActors,

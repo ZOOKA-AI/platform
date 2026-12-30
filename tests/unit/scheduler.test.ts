@@ -26,14 +26,19 @@ vi.mock("@/lib/ops/owner-alerts", () => ({
   checkStuckTasks: async () => null,
 }));
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
-vi.mock("@/lib/db/queries", () => ({
-  getWorkspaceBilling: async () => null,
-  get db() {
-    throw new Error(
-      "shared connection used: the request escaped its tenant scope"
-    );
-  },
-}));
+vi.mock("@/lib/db/queries", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/db/queries")>();
+  return {
+    getWorkspaceBilling: async () => nativeTaskBilling(),
+    reserveWorkspaceUsage: actual.reserveWorkspaceUsage,
+    settleWorkspaceUsageReservation: actual.settleWorkspaceUsageReservation,
+    get db() {
+      throw new Error(
+        "shared connection used: the request escaped its tenant scope"
+      );
+    },
+  };
+});
 
 import { createTask } from "@/lib/agents/command-center";
 import { withCommanderScope as realCommanderScope } from "@/lib/agents/commander-scope";
@@ -41,6 +46,7 @@ import { argumentsFromText, runScheduler } from "@/lib/agents/scheduler";
 import { declaredTaskPayload, toolPayloadFor } from "@/lib/agents/tool-payload";
 import { WORKER_TOOLS } from "@/lib/agents/worker";
 import {
+  nativeTaskBilling,
   nativeTaskUser,
   seedNativePersonalToken,
   seedNativeTaskActors,
@@ -158,6 +164,8 @@ async function queue(
   }
 ) {
   const ids: string[] = [];
+  await seedNativeTaskActors(admin, [organizationId]);
+  await seedNativePersonalToken(admin, organizationId);
   for (let i = 0; i < count; i += 1) {
     const task = await withCommanderScope(organizationId, () =>
       createTask({

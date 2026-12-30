@@ -10,6 +10,19 @@ export function nativeTaskUser(organizationId: string): string {
     : NATIVE_TASK_USER_B;
 }
 
+/** A local entitlement for a fixture that exercises a paid tool with stubbed I/O. */
+export function nativeTaskBilling() {
+  return {
+    subscription: {
+      plan: "pro",
+      status: "active",
+      periodEnd: new Date(Date.now() + 86_400_000),
+      externalSubscriptionId: null,
+    },
+    usage: { messages: 0, agentRuns: 0 },
+  };
+}
+
 /** Real stored consent, encrypted by the application; no environment fallback. */
 export async function seedNativePersonalToken(
   admin: postgres.Sql,

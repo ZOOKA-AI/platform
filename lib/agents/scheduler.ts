@@ -465,11 +465,46 @@ export async function readWorkspaceQueue(
   )(() => workspaceQueue(organizationId, limit, viewerUserId));
 }
 
+async function readPlatformWorkspaceQueue(
+  sql: PlatformSql,
+  organizationId: string,
+  limit: number
+) {
+  const queue = await readWorkspaceQueue(organizationId, limit, null);
+  if (queue.stopped) {
+    return queue;
+  }
+  // The platform role already has this identity column for recovery. Load
+  // instructions, inputs and approvals only after entering each actor's scope.
+  const actors = await sql<{ actorUserId: string }[]>`
+    select distinct "actorUserId" from "AgentTask"
+    where "organizationId" = ${organizationId}
+      and status = 'pending' and "actorUserId" is not null`;
+  for (const { actorUserId } of actors) {
+    const actorQueue = await admittedStep(
+      organizationId,
+      actorUserId
+    )(() => workspaceQueue(organizationId, limit, actorUserId, false));
+    if (actorQueue.stopped) {
+      return actorQueue;
+    }
+    queue.waitingApproval += actorQueue.waitingApproval;
+    queue.runnable.push(...actorQueue.runnable);
+    queue.runnable.sort(
+      (a, b) =>
+        a.queueTime.localeCompare(b.queueTime) || a.id.localeCompare(b.id)
+    );
+    queue.runnable.splice(limit);
+  }
+  return queue;
+}
+
 export async function runScheduler(
   overrides: Partial<SchedulerConfig> = {},
   ownerUserId: string | null = null
 ): Promise<SchedulerResult> {
   const config = schedulerConfig(overrides);
+  const viewerUserId = config.viewerUserId ?? ownerUserId;
 
   return withPlatformClient(async (sql) => {
     const lock = await sql<
@@ -635,11 +670,9 @@ export async function runScheduler(
           0,
           config.perOrganizationLimit - (runningByOrg.get(organizationId) ?? 0)
         );
-        const queue = await readWorkspaceQueue(
-          organizationId,
-          room,
-          config.viewerUserId
-        );
+        const queue = viewerUserId
+          ? await readWorkspaceQueue(organizationId, room, viewerUserId)
+          : await readPlatformWorkspaceQueue(sql, organizationId, room);
         queueSummary.workspaces += 1;
         queueSummary.waitingApproval += queue.waitingApproval;
         if (queue.stopped) {

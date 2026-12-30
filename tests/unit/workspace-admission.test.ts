@@ -4,6 +4,7 @@ import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, test, vi } from "vitest";
 import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";
 import {
+  nativeTaskBilling,
   nativeTaskUser,
   seedNativePersonalToken,
   seedNativeTaskActors,
@@ -22,17 +23,22 @@ const shared = vi.hoisted(() => ({ db: null as unknown }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
-vi.mock("@/lib/db/queries", () => ({
-  getWorkspaceBilling: async () => null,
-  get db() {
-    if (!shared.db) {
-      throw new Error(
-        "shared connection used: the request escaped its tenant scope"
-      );
-    }
-    return shared.db;
-  },
-}));
+vi.mock("@/lib/db/queries", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/db/queries")>();
+  return {
+    getWorkspaceBilling: async () => nativeTaskBilling(),
+    reserveWorkspaceUsage: actual.reserveWorkspaceUsage,
+    settleWorkspaceUsageReservation: actual.settleWorkspaceUsageReservation,
+    get db() {
+      if (!shared.db) {
+        throw new Error(
+          "shared connection used: the request escaped its tenant scope"
+        );
+      }
+      return shared.db;
+    },
+  };
+});
 
 import { admittedStep, admitWorkspaceRun } from "@/lib/agents/admission";
 import { createTask, startExecution } from "@/lib/agents/command-center";
