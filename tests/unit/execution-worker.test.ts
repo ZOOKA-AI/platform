@@ -939,7 +939,8 @@ describe.skipIf(!ready)("execution worker", () => {
     const { dubaiDate, EVOLUTION_TOOL, evolutionTaskTitle } = await import(
       "@/lib/evolution/daily-cycle"
     );
-    const when = new Date();
+    // Reserve Dec 29 in Dubai. The next recovery test uses Dec 30 through Jan 1.
+    const when = new Date("2026-12-28T20:15:00Z");
     const date = dubaiDate(when);
     const title = evolutionTaskTitle(date);
     const [project] =
