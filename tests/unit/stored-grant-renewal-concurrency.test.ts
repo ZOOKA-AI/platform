@@ -131,7 +131,17 @@ describe.skipIf(!URL_)("stored grant renewal on real PostgreSQL", () => {
       await gate;
       return { ...answer, expiresAt: null };
     });
-    return { exchange, open: () => open(), started: startedP };
+    return {
+      exchange,
+      open: () => open(),
+      waitForStart: (renewal: Promise<string | null>) =>
+        Promise.race([
+          startedP,
+          renewal.then(() => {
+            throw new Error("Renewal finished before reading the legacy grant");
+          }),
+        ]),
+    };
   }
 
   beforeEach(async () => {
@@ -168,9 +178,16 @@ describe.skipIf(!URL_)("stored grant renewal on real PostgreSQL", () => {
       runDb,
       exchange: provider.exchange,
     });
-    await provider.started;
-    await catalog.disconnectIntegration(WS, "airtable", "owner-1");
-    provider.open();
+    try {
+      await provider.waitForStart(pending);
+      // This fixture covers the legacy workspace grant used by a plain DB
+      // phase. The current disconnect API operates on a personal grant.
+      await admin`UPDATE integration_connection
+        SET status = 'revoked', revoked_at = now(), encrypted_tokens = ''
+        WHERE workspace_id = ${WS} AND provider = 'airtable'`;
+    } finally {
+      provider.open();
+    }
     expect(await pending).toBeNull();
     const after = await row();
     expect(after.status).toBe("revoked");
@@ -186,20 +203,12 @@ describe.skipIf(!URL_)("stored grant renewal on real PostgreSQL", () => {
       runDb,
       exchange: provider.exchange,
     });
-    await provider.started;
-    await catalog.saveIntegrationConnection({
-      workspaceId: WS,
-      userId: "owner-1",
-      providerId: "airtable",
-      tokens: {
-        accessToken: "fresh",
-        refreshToken: "r-fresh",
-        connectedVia: "oauth",
-      },
-      scopes: ["data.records:read"],
-      connectedBy: "owner-1",
-    });
-    provider.open();
+    try {
+      await provider.waitForStart(pending);
+      await connect(WS, "fresh", "r-fresh");
+    } finally {
+      provider.open();
+    }
     expect(await pending).toBeNull();
     expect((await row()).tokens).toMatchObject({
       accessToken: "fresh",
@@ -209,7 +218,6 @@ describe.skipIf(!URL_)("stored grant renewal on real PostgreSQL", () => {
 
   it("of two renewals racing on separate servers, exactly one write lands", async () => {
     const one = gatedExchange({ accessToken: "a-x", refreshToken: "r-x" });
-    const two = gatedExchange({ accessToken: "a-y", refreshToken: "r-y" });
     // Different provider ids would not race, so the second server is modelled by reading the
     // same row through the catalog directly and writing with the same version it read.
     const first = renewal.renewStoredGrant({
@@ -218,9 +226,13 @@ describe.skipIf(!URL_)("stored grant renewal on real PostgreSQL", () => {
       runDb,
       exchange: one.exchange,
     });
-    await one.started;
-    const snapshot = await catalog.readActiveTokenSnapshot(WS, "airtable");
-    one.open();
+    let snapshot: Awaited<ReturnType<typeof catalog.readActiveTokenSnapshot>>;
+    try {
+      await one.waitForStart(first);
+      snapshot = await catalog.readActiveTokenSnapshot(WS, "airtable");
+    } finally {
+      one.open();
+    }
     expect(await first).toBe("a-x");
     const second = await catalog.replaceTokensIfUnchanged({
       workspaceId: WS,
@@ -238,7 +250,6 @@ describe.skipIf(!URL_)("stored grant renewal on real PostgreSQL", () => {
       accessToken: "a-x",
       refreshToken: "r-x",
     });
-    two.open();
   });
 
   it("a refused renewal changes nothing", async () => {

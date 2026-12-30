@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, test, vi } from "vitest";
+import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";
 import { requireTestFixture } from "./require-test-fixture";
 
 vi.mock("server-only", () => ({}));
@@ -58,11 +59,17 @@ const ready = Boolean(ADMIN && RUNTIME);
 
 const ORG_A = "33333333-3333-4333-8333-333333333333";
 const ORG_B = "44444444-4444-4444-8444-444444444444";
+const OWNER_A = "70000000-0000-4000-8000-000000000001";
+const OWNER_B = "70000000-0000-4000-8000-000000000002";
 
 let admin: ReturnType<typeof postgres>;
 
 const health = (org = ORG_A) =>
-  withCommanderScope(org, () => workspaceExecutionHealth(org));
+  withCommanderScope(
+    org,
+    () => workspaceExecutionHealth(org),
+    org === ORG_A ? OWNER_A : OWNER_B
+  );
 const signal = (result: Awaited<ReturnType<typeof health>>, name: string) =>
   result.signals.find((s) => s.name === name);
 
@@ -90,6 +97,16 @@ beforeAll(async () => {
   process.env.TENANT_RLS_ENABLED = "on";
   process.env.DATABASE_URL_TENANT = requireTestFixture(RUNTIME);
   admin = postgres(requireTestFixture(ADMIN), { max: 2 });
+  await assertNativeFixtureIntegrity(admin);
+  await admin`insert into "Organization" (id, name)
+    values (${ORG_A}, 'Health workspace A'), (${ORG_B}, 'Health workspace B')
+    on conflict do nothing`;
+  await admin`insert into "User" (id, email)
+    values (${OWNER_A}, 'health-owner-a@example.invalid'),
+      (${OWNER_B}, 'health-owner-b@example.invalid') on conflict do nothing`;
+  await admin`insert into "OrganizationMember" ("organizationId", "userId", role)
+    values (${ORG_A}, ${OWNER_A}, 'owner'),
+      (${ORG_B}, ${OWNER_B}, 'owner') on conflict do nothing`;
   await clear(ORG_A);
   await clear(ORG_B);
 });

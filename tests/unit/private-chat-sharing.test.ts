@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -131,7 +132,7 @@ describe.skipIf(!adminUrl)("concurrent PostgreSQL sharing admissions", () => {
     owner = randomUUID(),
     peer = randomUUID();
   const database = `privacy_race_${randomUUID().replaceAll("-", "")}`;
-  let root: postgres.Sql, client: postgres.Sql;
+  let root: postgres.Sql, client: postgres.Sql, observer: postgres.Sql;
   beforeAll(async () => {
     const address = new URL(requireTestValue(adminUrl));
     if (!["localhost", "127.0.0.1", "[::1]"].includes(address.hostname)) {
@@ -141,9 +142,10 @@ describe.skipIf(!adminUrl)("concurrent PostgreSQL sharing admissions", () => {
     await root.unsafe(`CREATE DATABASE ${database}`);
     address.pathname = `/${database}`;
     client = postgres(address.toString(), {
-      max: 3,
+      max: 2,
       onnotice: () => undefined,
     });
+    observer = postgres(address.toString(), { max: 1 });
     await client.unsafe(schema);
     const setup = await client.reserve();
     try {
@@ -153,6 +155,7 @@ describe.skipIf(!adminUrl)("concurrent PostgreSQL sharing admissions", () => {
     }
   }, 60_000);
   afterAll(async () => {
+    await observer?.end();
     await client?.end();
     if (root) {
       await root.unsafe(`DROP DATABASE IF EXISTS ${database}`);
@@ -180,8 +183,14 @@ describe.skipIf(!adminUrl)("concurrent PostgreSQL sharing admissions", () => {
       const proceed = new Promise<void>((r) => {
         release = r;
       });
+      let holderPid: number | undefined;
+      let waitingPid: number | undefined;
       const holding = drizzle(client).transaction(async (tx) =>
         runWithCommanderDb(tx, async () => {
+          const [backend] = await tx.execute<{ pid: number }>(
+            sql`SELECT pg_backend_pid() AS pid`
+          );
+          holderPid = backend.pid;
           const ok = await winner();
           announce();
           await proceed;
@@ -189,20 +198,36 @@ describe.skipIf(!adminUrl)("concurrent PostgreSQL sharing admissions", () => {
         })
       );
       await Promise.race([locked, holding]);
-      const waiting = drizzle(client).transaction(async (tx) =>
-        runWithCommanderDb(tx, loser)
-      );
-      // Prove a separate backend really waited on a PostgreSQL row lock.
+      const waiting = drizzle(client).transaction(async (tx) => {
+        const [backend] = await tx.execute<{ pid: number }>(
+          sql`SELECT pg_backend_pid() AS pid`
+        );
+        waitingPid = backend.pid;
+        return runWithCommanderDb(tx, loser);
+      });
       try {
-        await expect
-          .poll(async () =>
-            Number(
-              (
-                await client`SELECT count(*) AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'`
-              )[0].n
+        // Observe the two named backends without borrowing a connection from
+        // the transaction pool or counting unrelated PostgreSQL locks.
+        await Promise.race([
+          expect
+            .poll(
+              async () => {
+                if (waitingPid === undefined) {
+                  return [];
+                }
+                const [row] = await observer<{ blockers: number[] }[]>`
+                SELECT pg_blocking_pids(${waitingPid}) AS blockers`;
+                return row.blockers;
+              },
+              { timeout: 10_000 }
             )
-          )
-          .toBeGreaterThan(0);
+            .toContain(requireTestValue(holderPid)),
+          waiting.then(() => {
+            throw new Error(
+              "The second transaction finished before the lock was released"
+            );
+          }),
+        ]);
       } finally {
         release();
       }

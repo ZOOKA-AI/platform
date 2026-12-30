@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, test, vi } from "vitest";
+import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";
+import {
+  nativeTaskUser,
+  seedNativePersonalToken,
+  seedNativeTaskActors,
+} from "../helpers/native-task-actors";
 
 /**
  * One atomic admission for every in-app start (independent review of #584, 13 Dec 2026).
@@ -39,6 +43,7 @@ const ready = Boolean(ADMIN && RUNTIME);
 
 const ORG = "33333333-3333-4333-8333-333333333333";
 const AGENT = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const OWNER = nativeTaskUser(ORG);
 
 let admin: ReturnType<typeof postgres>;
 let sharedClient: ReturnType<typeof postgres> | null = null;
@@ -75,14 +80,18 @@ async function pending(
 ) {
   const ids: string[] = [];
   for (let i = 0; i < count; i += 1) {
-    const row = await withCommanderScope(ORG, () =>
-      createTask({
-        organizationId: ORG,
-        title: `admission ${i}`,
-        instruction: "inspect",
-        createdBy: "owner",
-        payload,
-      })
+    const row = await withCommanderScope(
+      ORG,
+      () =>
+        createTask({
+          organizationId: ORG,
+          title: `admission ${i}`,
+          instruction: "inspect",
+          createdBy: "owner",
+          actorUserId: OWNER,
+          payload,
+        }),
+      OWNER
     );
     ids.push(row.id);
   }
@@ -106,7 +115,7 @@ async function runningCount() {
 /** Three distinct tasks try to start at once; the first admitted holds its claim open for a moment. */
 async function raceThree(limit: number) {
   const ids = await pending(3);
-  const step = admittedStep(ORG);
+  const step = admittedStep(ORG, OWNER);
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -140,47 +149,16 @@ async function raceThree(limit: number) {
 describe.skipIf(!ready)("workspace admission", () => {
   beforeAll(async () => {
     process.env.DATABASE_URL_TENANT = RUNTIME as string;
+    process.env.DATABASE_URL_PLATFORM = ADMIN as string;
+    process.env.DATABASE_URL_SERVICE = ADMIN as string;
+    process.env.TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
     admin = postgres(ADMIN as string, { max: 2 });
     await admin.unsafe("select pg_advisory_lock(727272)");
-    for (const name of [
-      "0027_agent_command_center.sql",
-      "pending/0028_agent_tenant_scope.sql",
-      "pending/0030_agent_rls_policies.sql",
-      "pending/0031_tenant_runtime_role.sql",
-      "pending/0033_decision_audit_uniqueness.sql",
-      "pending/0038_schedule_and_agent_model.sql",
-      "pending/0039_launch_plan.sql",
-      "pending/0040_agent_tools_and_instructions.sql",
-      "pending/0041_workspace_projects.sql",
-      "pending/0034_agent_execution.sql",
-      "pending/0035_worker_lease_and_scheduler.sql",
-      "pending/0070_agent_permissions.sql",
-    ]) {
-      const body = readFileSync(
-        join(process.cwd(), "lib/db/migrations", name),
-        "utf8"
-      );
-      for (const part of body.split("--> statement-breakpoint")) {
-        const statement = part.trim();
-        if (!statement) {
-          continue;
-        }
-        try {
-          await admin.unsafe(statement);
-        } catch (error) {
-          if (
-            !/already exists|does not exist|skipping/i.test(
-              (error as Error).message
-            )
-          ) {
-            throw error;
-          }
-        }
-      }
-    }
+    await assertNativeFixtureIntegrity(admin);
     await admin`delete from "AgentExecution" where "organizationId" = ${ORG}`;
     await admin`delete from "AgentTask" where "organizationId" = ${ORG}`;
     await admin`delete from "AgentIdentity" where id = ${AGENT}`;
+    await seedNativeTaskActors(admin, [ORG]);
     await admin`insert into "AgentIdentity" (id, slug, "displayName", role, "keyHash", "organizationId", "allowedTools")
                 values (${AGENT}, 'admission-agent', 'Admission', 'worker', 'hc', ${ORG}, ${JSON.stringify(["workspace_readiness_inspect"])}::text::json)`;
   }, 120_000);
@@ -188,6 +166,7 @@ describe.skipIf(!ready)("workspace admission", () => {
   beforeEach(async () => {
     await admin`delete from "AgentExecution" where "organizationId" = ${ORG}`;
     await admin`delete from "AgentTask" where "organizationId" = ${ORG}`;
+    await seedNativePersonalToken(admin, ORG);
   });
 
   afterAll(async () => {
@@ -240,7 +219,7 @@ describe.skipIf(!ready)("workspace admission", () => {
     await seedRunning(2);
     const [taskId] = await pending(1, { tool: "workspace_readiness_inspect" });
     const { runOwnedTask } = await import("@/lib/agents/run-owned-task");
-    const outcome = await runOwnedTask(ORG, taskId);
+    const outcome = await runOwnedTask(ORG, taskId, OWNER);
     assert.equal(
       (outcome as { error?: string }).error,
       "workspace_at_capacity"
@@ -259,8 +238,7 @@ describe.skipIf(!ready)("workspace admission", () => {
       );
       vi.stubEnv("TENANT_RLS_ENABLED", mode);
       vi.stubEnv("SCHEDULER_PER_ORG_LIMIT", "2");
-      vi.stubEnv("WORKER_ALLOW_SHARED_CREDENTIAL", "1");
-      vi.stubEnv("GITHUB_ACCESS_TOKEN", `ghp_${"a".repeat(36)}`);
+      vi.stubEnv("WORKER_ALLOW_SHARED_CREDENTIAL", "0");
       vi.stubEnv("WORKER_GITHUB_ALLOWED_REPOS", "zooka-ai/chatbot");
       const tool = "github_repo_inspect";
       const request = vi.fn(async (url: unknown) => githubResponse(url));
@@ -356,8 +334,7 @@ describe.skipIf(!ready)("workspace admission", () => {
       };
       vi.stubEnv("TENANT_RLS_ENABLED", mode);
       vi.stubEnv("SCHEDULER_PER_ORG_LIMIT", "2");
-      vi.stubEnv("WORKER_ALLOW_SHARED_CREDENTIAL", "1");
-      vi.stubEnv("GITHUB_ACCESS_TOKEN", `ghp_${"a".repeat(36)}`);
+      vi.stubEnv("WORKER_ALLOW_SHARED_CREDENTIAL", "0");
       vi.stubEnv("WORKER_GITHUB_ALLOWED_REPOS", "zooka-ai/chatbot");
       configureSharedPool();
       const visibleClaims: boolean[] = [];
