@@ -420,6 +420,7 @@ describe("personal connector route boundaries", () => {
     expect(await (await liveStatus()).json()).toEqual({
       connected: [],
       needsReconnect: [],
+      invalidCredentials: [],
     });
     expect(m.executable).toHaveBeenLastCalledWith("workspace-a", "user-b");
   });

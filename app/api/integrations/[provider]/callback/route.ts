@@ -16,6 +16,8 @@ import {
   readOAuthState,
 } from "@/lib/integrations/oauth/state";
 import { saveOAuthConnection } from "@/lib/integrations/oauth/store";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
+import { requireWorkspaceRole } from "@/lib/auth/workspace";
 
 // The app-connect callback stores a credential, so it runs in the signed-in
 // admin's tenant transaction like every other write.

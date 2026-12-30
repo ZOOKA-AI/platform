@@ -10,6 +10,7 @@ import {
   isTiktokStorageKeyPresent,
   listUploads,
 } from "@/lib/integrations/tiktok/store";
+import { requireWorkspaceRole } from "@/lib/auth/workspace";
 
 /**
  * Read-only view of the caller's own TikTok connection.

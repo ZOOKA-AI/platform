@@ -120,6 +120,9 @@ vi.mock("@/lib/agents/commander-scope", () => ({
     work: () => Promise<unknown>
   ) => work(),
 }));
+vi.mock("@/lib/agents/executor-liveness", () => ({
+  liveExecutorCount: async () => 1,
+}));
 vi.mock("@/lib/integrations/google-drive/server", () => ({
   getGoogleDriveAccessToken: m.google,
   isGoogleDriveConfigured: () => true,

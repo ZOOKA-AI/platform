@@ -37,7 +37,8 @@ beforeEach(async () => {
       id uuid primary key, title text, instruction text, "organizationId" text, "ownerAgentId" uuid,
       priority text, dependencies json, environment text, status text, evidence text, "scheduleId" uuid,
       "scheduledFor" timestamptz, payload json, "approvalRequired" boolean, "projectId" uuid,
-      "rollbackPlan" text, "claimedAt" timestamp, "reportedAt" timestamp, "createdBy" text, "createdAt" timestamp
+      "rollbackPlan" text, "claimedAt" timestamp, "reportedAt" timestamp, "createdBy" text, "createdAt" timestamp,
+      "actorUserId" uuid, "agentUsageReservationId" uuid, "agentUsageReleaseRequested" boolean not null default false
     );
     CREATE TABLE "AgentExecution" (
       id uuid primary key, "taskId" uuid, "organizationId" text, "agentId" uuid, tool text, attempt integer,

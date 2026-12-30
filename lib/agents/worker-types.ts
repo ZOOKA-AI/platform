@@ -22,8 +22,6 @@ export interface WorkerToolContext {
   payload: Record<string, unknown>;
   signal: AbortSignal;
   fetchImpl: typeof fetch;
-  /** Server-owned workspace phase. Resolves only after its transaction commits. */
-  runDb?: <T>(work: () => Promise<T>) => Promise<T>;
   /**
    * The running agent's stored tool assignment, passed through unchanged. A tool that runs other
    * tools (skill_run) checks every step against it, so composing tools never widens what the agent

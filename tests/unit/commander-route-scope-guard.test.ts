@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { describe, test } from "vitest";
 
 /**
@@ -67,9 +67,10 @@ describe("every Commander route runs inside the tenant scope", () => {
   });
 
   for (const file of files) {
-    const platformRoute = PLATFORM_ROUTES[file.replace("app/api/agents/", "")];
+    const route = relative(ROOT, file).split(sep).join("/");
+    const platformRoute = PLATFORM_ROUTES[route];
 
-    test(file.replace("app/api/agents/", ""), () => {
+    test(route, () => {
       const source = readFileSync(file, "utf8");
 
       if (file === join(ROOT, "worker/route.ts")) {

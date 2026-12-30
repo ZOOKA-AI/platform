@@ -12,7 +12,7 @@ import { toolPayloadFor } from "@/lib/agents/tool-payload";
 import { runTask, WORKER_TOOLS, type WorkerOutcome } from "@/lib/agents/worker";
 
 /**
- * Runs one known task using short database phases in its own workspace.
+ * Runs one known task of one workspace, always within that workspace's tenant scope.
  *
  * The cross-tenant scheduler deliberately refuses the production database (its platform connection
  * must never point at it), so production work that a workspace owner starts, or that the daily cron
@@ -25,8 +25,7 @@ export async function runOwnedTask(
   taskId: string,
   userId: string | null = null
 ): Promise<
-  | WorkerOutcome
-  | { ok: false; status: "rejected"; taskId: string; error: string }
+  WorkerOutcome | { ok: false; status: "rejected"; taskId: string; error: string }
 > {
   interface Refusal {
     ok: false;
@@ -43,9 +42,22 @@ export async function runOwnedTask(
       payload: ReturnType<typeof toolPayloadFor>;
     };
   }
-  const step = admittedStep(organizationId, userId);
+  // Authenticated dispatch bootstrap: identity metadata only, never task evidence.
+  const metadata = await getTaskDispatchMetadata({ organizationId, taskId });
+  if (
+    !metadata ||
+    (userId && metadata.actorUserId && userId !== metadata.actorUserId)
+  ) {
+    return { ok: false, status: "rejected", taskId, error: "task_not_found" };
+  }
+  const actorUserId = metadata.actorUserId ?? userId;
+  const step = admittedStep(organizationId, actorUserId);
   const work = await step<Refusal | Admitted>(async () => {
-    const task = await getTask({ organizationId, taskId });
+    const task = await getTask({
+      organizationId,
+      taskId,
+      viewerUserId: actorUserId,
+    });
     if (!task) {
       return {
         ok: false as const,
@@ -83,7 +95,12 @@ export async function runOwnedTask(
     return {
       kind: "run" as const,
       agent,
-      toolInput: { taskId, tool, payload: toolPayloadFor(tool, payload) },
+      toolInput: {
+        taskId,
+        tool,
+        payload:
+          tool === "github_repo_probe" ? payload : toolPayloadFor(tool, payload),
+      },
     };
   });
 
@@ -118,7 +135,7 @@ export async function taskStatusAfterRun(
   ranNow: unknown,
   viewerUserId: string | null = null
 ): Promise<string | null> {
-  return admittedStep(organizationId)(async () => {
+  return admittedStep(organizationId, viewerUserId)(async () => {
     const outcome = (ranNow ?? {}) as { ok?: unknown; error?: unknown };
     const reason = typeof outcome.error === "string" ? outcome.error : null;
     if (outcome.ok !== true && reason && FINAL_REFUSALS.has(reason)) {
@@ -126,5 +143,5 @@ export async function taskStatusAfterRun(
     }
     const task = await getTask({ organizationId, taskId, viewerUserId });
     return task?.status ?? null;
-  }, viewerUserId);
+  });
 }

@@ -96,7 +96,6 @@ export async function executableProviders(
       select provider, max(created_at) as at
       from integration_audit
       where workspace_id = ${workspaceId}
-        and user_id = ${userId}
         and action = ${TOOL_SUCCESS_ACTION}
         and exists (
           select 1 from "OrganizationMember" m

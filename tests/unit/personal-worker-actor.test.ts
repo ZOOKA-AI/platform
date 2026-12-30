@@ -74,6 +74,16 @@ vi.mock("@/lib/agents/command-center", () => ({
   reportTask: async (_agent: unknown, input: { status: string }) => { state.task.status = input.status; return true; },
   reportLoadedSkill: async () => true,
   finishExecution: async (input: Record<string, unknown>) => { state.finishes.push(input); return true; },
+  settleWorkerSuccess: async (_agent: unknown, input: Record<string, unknown>) => {
+    state.finishes.push({ status: "succeeded", resultSummary: input.summary });
+    state.task.status = "completed";
+    return true;
+  },
+  settleWorkerFailure: async (_agent: unknown, input: Record<string, unknown>) => {
+    state.finishes.push({ status: input.status, error: input.error });
+    if (state.task.status !== "cancelled") state.task.status = "failed";
+    return true;
+  },
   latestExecution: async () => null,
 }));
 vi.mock("@/lib/agents/agent-tools", () => ({
@@ -88,6 +98,7 @@ vi.mock("@/lib/integrations/catalog", () => ({
 }));
 vi.mock("@/lib/agents/worker-lease", () => ({
   HEARTBEAT_MS: 30000,
+  LEASE_MS: 90000,
   heartbeat: async () => true,
   idempotencyKey: (task: string, tool: string, attempt: number) => `${task}:${tool}:${attempt}`,
   leaseDeadline: () => new Date(),

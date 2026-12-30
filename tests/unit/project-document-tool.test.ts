@@ -10,6 +10,7 @@ import { INTERNAL_WRITE_TOOLS } from "@/lib/agents/worker-types";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { runWithCommanderDb } from "@/lib/db/tenant-context";
 import { schema } from "./drizzle-fixture";
+import { applyTaskActorFixture } from "../helpers/task-actor-schema";
 
 vi.mock("server-only", () => ({}));
 

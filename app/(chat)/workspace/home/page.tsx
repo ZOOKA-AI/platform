@@ -41,6 +41,7 @@ import { listProjects } from "@/lib/projects/store";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { workspacePlans } from "@/lib/saas/plans";
 import { displayWorkspaceName } from "@/lib/workspace-name";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 
 export const metadata: Metadata = { title: "الرئيسية" };
 
@@ -181,25 +182,33 @@ async function DashboardDetails({
       section(
         async () =>
           (
-            await getChatsByOrganizationId({
-              organizationId: org,
-              userId: context.user.id,
-              limit: 5,
-              startingAfter: null,
-              endingBefore: null,
-            })
+            await runDb(() =>
+              getChatsByOrganizationId({
+                organizationId: org,
+                userId: context.user.id,
+                limit: 5,
+                startingAfter: null,
+                endingBefore: null,
+              })
+            )
           ).chats,
         "chats"
       ),
       section(
-        async () => summarizeSchedules(await listSchedules(org, 50)),
+        async () =>
+          summarizeSchedules(
+            await runDb(() => listSchedules(org, 50, context.user.id))
+          ),
         "schedules"
       ),
       section(
-        async () => summarizeIntegrations(await getLiveIntegrationStatus(org)),
+        async () =>
+          summarizeIntegrations(
+            await getLiveIntegrationStatus(org, { runDb })
+          ),
         "integrations"
       ),
-      section(() => getWorkspaceEntitlements(org), "plan"),
+      section(() => getWorkspaceEntitlements(org, runDb), "plan"),
       section(() => readWallet(org), "wallet"),
     ]);
 

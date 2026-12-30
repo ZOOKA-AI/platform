@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import postgres from "postgres";
 import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";

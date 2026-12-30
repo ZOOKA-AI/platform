@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readdirSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, test, vi } from "vitest";
 
@@ -59,7 +59,7 @@ function routePaths(dir = "app/api", acc: string[] = []): string[] {
     if (entry !== "route.ts") {
       continue;
     }
-    const segment = relative("app", dir).split("/").slice(1).join("/");
+    const segment = relative("app", dir).split(sep).slice(1).join("/");
     acc.push(`/api${segment ? `/${segment}` : ""}`.replace(/\/+/g, "/"));
   }
   return acc;

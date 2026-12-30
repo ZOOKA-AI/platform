@@ -1100,6 +1100,47 @@ export async function getTask(input: { organizationId: string; taskId: string; v
   return row ?? null;
 }
 
+/**
+ * Authenticated dispatch bootstrap only. The service handle reads identity
+ * metadata, never task contents, evidence, or credentials. Full reads re-enter
+ * the persisted actor's tenant scope and revalidate current membership.
+ */
+type TaskDispatchMetadata = Pick<typeof agentTask.$inferSelect, "id" | "organizationId" | "actorUserId" | "ownerAgentId">;
+
+export async function getTaskDispatchMetadata(input: { organizationId: string; taskId: string; agentId?: string }): Promise<TaskDispatchMetadata | null> {
+  if (tenantScopeEnabled() && !serviceConnectionAvailable()) throw new Error("task_dispatch_context_unavailable");
+  const source = tenantScopeEnabled() ? serviceDb() : db;
+  const [row] = await source.select({
+    id: agentTask.id,
+    organizationId: agentTask.organizationId,
+    actorUserId: agentTask.actorUserId,
+    ownerAgentId: agentTask.ownerAgentId,
+  }).from(agentTask).where(and(
+    eq(agentTask.id, input.taskId),
+    eq(agentTask.organizationId, input.organizationId),
+    input.agentId ? or(isNull(agentTask.ownerAgentId), eq(agentTask.ownerAgentId, input.agentId)) : undefined
+  )).limit(1);
+  return row ?? null;
+}
+
+/** Eligible identity-only queue selection; claimTask remains the single winner. */
+export async function nextTaskDispatchMetadata(input: { organizationId: string; agentId: string }): Promise<TaskDispatchMetadata | null> {
+  if (tenantScopeEnabled() && !serviceConnectionAvailable()) throw new Error("task_dispatch_context_unavailable");
+  const source = tenantScopeEnabled() ? serviceDb() : db;
+  const [row] = await source.select({
+    id: agentTask.id,
+    organizationId: agentTask.organizationId,
+    actorUserId: agentTask.actorUserId,
+    ownerAgentId: agentTask.ownerAgentId,
+  }).from(agentTask).where(and(
+    eq(agentTask.organizationId, input.organizationId),
+    eq(agentTask.status, "pending"),
+    or(isNull(agentTask.ownerAgentId), eq(agentTask.ownerAgentId, input.agentId)),
+    or(isNotNull(agentTask.actorUserId), taskViewerPredicate(null))
+  )).orderBy(agentTask.createdAt, agentTask.id).limit(1);
+  return row ?? null;
+}
+
 /** Only the worker polls FIFO. The task list remains newest first. */
 export function workerCandidates(
   agent: AgentIdentity,
@@ -1174,11 +1215,35 @@ export async function listTasks(options: {
  * Atomic claim. The WHERE clause includes the current status and an unowned
  * (or self-owned) row, so exactly one caller can transition pending -> claimed.
  */
+interface ClaimTaskOptions {
+  ensureManualApproval?: boolean;
+  viewerUserId?: string | null;
+}
+
+function claimTaskOptions(
+  value: ClaimTaskOptions | string | null = {}
+): ClaimTaskOptions {
+  if (value && typeof value === "object") return value;
+  return { viewerUserId: value };
+}
+
 export async function claimTask(
   agent: AgentIdentity,
   taskId: string,
-  options: { ensureManualApproval?: boolean } = {}
+  options: ClaimTaskOptions | string | null = {}
 ) {
+  const resolved = claimTaskOptions(options);
+  return withTaskUsageLock(agent.organizationId, () =>
+    claimTaskLocked(agent, taskId, resolved)
+  );
+}
+
+async function claimTaskLocked(
+  agent: AgentIdentity,
+  taskId: string,
+  options: ClaimTaskOptions = {}
+) {
+  const viewerUserId = options.viewerUserId;
   const [target] = await db
     .select({
       approvalRequired: agentTask.approvalRequired,
@@ -1581,7 +1646,7 @@ export async function settleWorkerFailure(
   }
 }
 
-export async function listDecisions(organizationId: string, limit = 50) {
+export async function listDecisions(organizationId: string, limit = 50, viewerUserId?: string | null) {
   return db
     .select()
     .from(agentDecision)

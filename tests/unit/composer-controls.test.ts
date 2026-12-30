@@ -18,6 +18,9 @@ const state = vi.hoisted(() => ({
   allowed: true,
   remaining: 10,
   guest: false,
+  canUseAgentMode: true,
+  hasAgentPlan: true,
+  isGuest: false,
   storedInput: vi.fn(),
 }));
 
@@ -28,10 +31,10 @@ vi.mock("usehooks-ts", () => ({
 vi.mock("@/components/billing-provider", () => ({
   useBilling: () => ({
     lang: state.lang,
-    canUseAgentMode: state.allowed,
-    hasAgentPlan: true,
+    canUseAgentMode: state.canUseAgentMode && state.allowed,
+    hasAgentPlan: state.hasAgentPlan,
     agentRunsRemaining: state.remaining,
-    isGuest: state.guest,
+    isGuest: state.isGuest || state.guest,
   }),
 }));
 vi.mock("@/components/ai-elements/use-model-availability", () => ({

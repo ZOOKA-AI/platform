@@ -71,6 +71,7 @@ async function POSTHandler(request: Request) {
   const result = await runScheduler(
     {
       organizationId,
+      viewerUserId: caller.userId,
       batchSize: limit,
       dispatchTimeoutMs:
         config.dispatchTimeoutMs > 0

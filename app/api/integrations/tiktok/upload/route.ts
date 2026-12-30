@@ -13,6 +13,8 @@ import {
   TIKTOK_MAX_UPLOAD_BYTES,
   tiktokChunkRanges,
 } from "@/lib/integrations/tiktok/validate";
+import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 
 /**
  * Uploads one video into the caller's own TikTok inbox.

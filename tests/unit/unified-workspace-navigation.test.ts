@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { relative, resolve, sep } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -15,6 +15,7 @@ import {
   workspaceNavigation,
   workspaceNavigationFor,
 } from "@/lib/navigation";
+import { normalizeWorkspaceNavigationPath } from "@/lib/navigation";
 
 describe("unified workspace navigation", () => {
   it("uses the same ordered source for the sidebar and the mobile bar", () => {
@@ -285,7 +286,7 @@ describe("no orphaned app pages", () => {
     ];
     const routes = pageFiles(appDirectory)
       .map((file) => {
-        const relativePath = file.slice(appDirectory.length + 1);
+        const relativePath = relative(appDirectory, file).split(sep).join("/");
         const route = relativePath
           .replace(/\/page\.tsx$/, "")
           .split("/")

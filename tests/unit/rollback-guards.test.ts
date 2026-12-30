@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { describe, onTestFinished, test } from "vitest";
+import { afterEach } from "vitest";
 
 /**
  * A rollback that drops a table holding rows is data loss with a zero exit code.

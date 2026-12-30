@@ -68,7 +68,7 @@ const USER = "aaaaaaaa-1111-4111-8111-111111111111";
 const tools = (canManage = true) =>
   createCommanderTools({
     organizationId: ORG,
-    userId: "user-alpha-1",
+    userId: USER,
     canManage,
   });
 
@@ -101,6 +101,7 @@ describe("the bridge offers no way to fake completion", () => {
     const last = created.at(-1) as {
       organizationId: string;
       createdBy: string;
+      actorUserId?: string;
     };
     assert.equal(last.organizationId, ORG, "the tenant comes from the session");
     assert.equal(last.createdBy, `user:${USER.slice(0, 8)}`);

@@ -84,9 +84,12 @@ describe("connector status", () => {
     );
     assert.equal(
       reauthorizationUrl("gmail", "//evil"),
-      "/api/integrations/google-drive/connect"
+      "/api/integrations/google-drive/connect?product=gmail"
     );
-    assert.equal(reauthorizationUrl("n8n"), "/settings/integrations#n8n");
+    assert.equal(
+      reauthorizationUrl("n8n"),
+      "/settings/integrations?advanced=n8n#connector-settings"
+    );
   });
   test("provider for the log reads only providerId", () => {
     assert.equal(

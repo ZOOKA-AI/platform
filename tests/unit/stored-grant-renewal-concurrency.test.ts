@@ -189,6 +189,7 @@ describe.skipIf(!URL_)("stored grant renewal on real PostgreSQL", () => {
     await provider.started;
     await catalog.saveIntegrationConnection({
       workspaceId: WS,
+      userId: "owner-1",
       providerId: "airtable",
       tokens: {
         accessToken: "fresh",

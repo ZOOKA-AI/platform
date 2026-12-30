@@ -82,7 +82,8 @@ export function createGoogleDriveTools(
     execute: async ({ query, limit }) => {
       const accessToken = await getGoogleDriveAccessToken(
         organizationId,
-        runDb
+        runDb,
+        GOOGLE_DRIVE_SCOPE
       );
       if (!accessToken) {
         return {
@@ -130,7 +131,8 @@ export function createGoogleDriveTools(
     execute: async ({ pageSize }) => {
       const accessToken = await getGoogleDriveAccessToken(
         organizationId,
-        runDb
+        runDb,
+        GOOGLE_DRIVE_SCOPE
       );
       if (!accessToken) {
         return {
@@ -178,7 +180,8 @@ export function createGoogleDriveTools(
     execute: async ({ fileId }) => {
       const accessToken = await getGoogleDriveAccessToken(
         organizationId,
-        runDb
+        runDb,
+        GOOGLE_DRIVE_SCOPE
       );
       if (!accessToken) {
         return {

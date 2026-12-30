@@ -32,11 +32,11 @@ export async function initializeDns(
     return "NEW_REGISTRATION_REQUIRED";
   }
   const runDb = integrationDbPhases({ organizationId: org, userId });
-  const token = await runDb(() => getOAuthAccessToken(org, "vercel"));
+  const token = await runDb(() => getOAuthAccessToken(org, "vercel", userId));
   if (!token) {
     return "CONNECT_VERCEL";
   }
-  const auth = await runDb(() => getIntegrationTokens(org, "namecheap"));
+  const auth = await runDb(() => getIntegrationTokens(org, "namecheap", userId));
   if (!auth?.accessToken) {
     return "CONNECT_NAMECHEAP";
   }

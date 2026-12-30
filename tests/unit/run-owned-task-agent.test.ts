@@ -20,7 +20,10 @@ vi.mock("@/lib/agents/command-center", () => ({
   settleRefusedTask: mocks.settleRefusedTask,
 }));
 vi.mock("@/lib/agents/admission", () => ({
-  admittedStep: (_org: string) => (work: () => Promise<unknown>) => work(),
+  admittedStep:
+    (org: string, actor?: string | null) =>
+    (work: () => Promise<unknown>) =>
+      mocks.scope(org, work, actor),
   admitWorkspaceRun: async () => true,
 }));
 vi.mock("@/lib/agents/tool-payload", () => ({

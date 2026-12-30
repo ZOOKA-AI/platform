@@ -1,18 +1,12 @@
 import "server-only";
 
+import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+import { getIntegrationTokenBundle } from "@/lib/integrations/catalog";
+
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import {
-  deleteGoogleDriveConnectionIfUnchanged,
-  getGoogleDriveConnection,
-  saveGoogleDriveConnection,
-  updateGoogleDriveConnectionIfUnchanged,
-} from "@/lib/db/queries";
-import { getIntegrationTokens } from "@/lib/integrations/catalog";
-import {
-  type IntegrationDbPhase,
-  inCurrentIntegrationScope,
-} from "@/lib/integrations/db-phase";
+import { connectorActor, requireConnectorActor } from "@/lib/integrations/actor";
+import { getPersonalIntegrationConnection, savePersonalIntegrationConnection, replacePersonalIntegrationTokens, revokePersonalIntegrationConnection } from "@/lib/integrations/personal-store";
 import {
   decryptGoogleDriveTokens,
   encryptGoogleDriveTokens,
@@ -114,9 +108,7 @@ export async function getGoogleAuthorizedProviders(
   organizationId: string,
   runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ) {
-  const connection = await runDb(() =>
-    getGoogleDriveConnection(organizationId)
-  );
+  const connection = await runDb(() => getPersonalGoogleConnection(organizationId, integrationActor(runDb, organizationId)?.userId ?? null));
   if (!connection) {
     return [];
   }
@@ -194,9 +186,9 @@ export async function getGoogleDriveAccessToken(
   runDb: IntegrationDbPhase = inCurrentIntegrationScope,
   requiredScope?: string
 ) {
-  const connection = await runDb(() =>
-    getGoogleDriveConnection(organizationId)
-  );
+  const actor = integrationActor(runDb, organizationId);
+  if (!actor) return null;
+  const connection = await runDb(() => getPersonalGoogleConnection(organizationId, integrationActor(runDb, organizationId)?.userId ?? null));
   if (!connection) {
     // Pasted Google credentials may be used only from this same person's
     // personal rows. An absent grant never falls back to a workspace account.
@@ -244,12 +236,7 @@ export async function getGoogleDriveAccessToken(
         status: response.status,
       });
       if (isRevokedGoogleDriveGrant(errorCode)) {
-        await runDb(() =>
-          deleteGoogleDriveConnectionIfUnchanged({
-            organizationId,
-            connectionId: connection.connectionId,
-          })
-        );
+        await runDb(() => revokePersonalIntegrationConnection(actor, "google_drive", connection.connectionId, connection.encryptedTokens));
       }
       return null;
     }
@@ -267,26 +254,20 @@ export async function getGoogleDriveAccessToken(
       accessToken: refreshed.access_token,
       refreshToken: refreshed.refresh_token ?? tokens.refreshToken,
       expiresAt: Date.now() + refreshed.expires_in * 1000,
-      scope: grantedGoogleScopes(
-        refreshed.scope ?? tokens.scope,
-        tokens.scope.split(/\s+/)
-      ),
+      scope: grantedGoogleScopes(refreshed.scope ?? tokens.scope, tokens.scope.split(/\s+/)),
     };
-    const saved = await runDb(() =>
-      saveRefreshedGoogleDriveTokens({
-        organizationId,
-        connectionId: connection.connectionId,
-        previousEncryptedTokens: connection.encryptedTokens,
-        tokens: updatedTokens,
-      })
-    );
+    const saved = await runDb(() => saveRefreshedGoogleDriveTokens({
+      organizationId,
+      userId: actor.userId,
+      connectionId: connection.connectionId,
+      previousEncryptedTokens: connection.encryptedTokens,
+      tokens: updatedTokens,
+    }));
     if (saved) {
       return !requiredScope || updatedTokens.scope.split(/\s+/).includes(requiredScope) ? updatedTokens.accessToken : null;
     }
 
-    const currentConnection = await runDb(() =>
-      getGoogleDriveConnection(organizationId)
-    );
+    const currentConnection = await runDb(() => getPersonalGoogleConnection(organizationId, integrationActor(runDb, organizationId)?.userId ?? null));
     if (!currentConnection) {
       return null;
     }
@@ -304,13 +285,12 @@ export async function getGoogleDriveAccessToken(
 
 export async function disconnectGoogleDrive(
   organizationId: string,
+  userId: string,
   runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ) {
-  const connection = await runDb(() =>
-    getGoogleDriveConnection(organizationId)
-  );
-  if (!connection) {
-    return { revoked: false, disconnected: true };
+  const actor = requireConnectorActor(organizationId, userId);
+  if (runDb.actor && (runDb.actor.organizationId !== actor.organizationId || runDb.actor.userId !== actor.userId)) {
+    throw new Error("connector_actor_mismatch");
   }
   const connection = await runDb(() => getPersonalIntegrationConnection(actor, "google_drive"));
   if (!connection) return { revoked: false, disconnected: true };
@@ -328,25 +308,15 @@ export async function disconnectGoogleDrive(
   } catch (error) {
     console.error("Google Drive token revocation failed", { reason: error instanceof Error ? error.name : "unknown" });
   }
-  const disconnected = await runDb(() =>
-    deleteGoogleDriveConnectionIfUnchanged({
-      organizationId,
-      connectionId: connection.connectionId,
-    })
-  );
+  const disconnected = await runDb(() => revokePersonalIntegrationConnection(actor, "google_drive", connection.connectionId));
   return { revoked, disconnected };
 }
 
-async function integrationGoogleToken(
-  organizationId: string
-): Promise<string | null> {
+async function integrationGoogleToken(organizationId: string, userId: string, requiredScope?: string): Promise<string | null> {
   for (const provider of ["google_drive", "gmail", "google_calendar"]) {
-    const stored = await getIntegrationTokens(organizationId, provider).catch(
-      () => null
-    );
-    if (typeof stored?.accessToken === "string" && stored.accessToken) {
-      return stored.accessToken;
-    }
+    const stored = await getIntegrationTokenBundle(organizationId, provider, userId).catch(() => null);
+    if (requiredScope && !stored?.scopes.includes(requiredScope)) continue;
+    if (typeof stored?.tokens.accessToken === "string" && stored.tokens.accessToken) return stored.tokens.accessToken;
   }
   return null;
 }

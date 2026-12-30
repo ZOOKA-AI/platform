@@ -16,6 +16,7 @@ import {
   oauthStateCookieName,
 } from "@/lib/integrations/oauth/state";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 
 export async function GET(
   request: Request,

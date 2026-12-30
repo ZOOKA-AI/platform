@@ -9,6 +9,7 @@ import {
   declaredTaskPayload,
 } from "@/lib/agents/tool-payload";
 import { executionReport } from "@/lib/agents/worker";
+import { PERSONAL_CREDENTIAL_TOOLS } from "@/lib/agents/worker-types";
 import { checkStuckTasks } from "@/lib/ops/owner-alerts";
 
 /**
@@ -95,6 +96,18 @@ export function createCommanderTools(input: {
           !declaredTaskPayload.safeParse(payload).success
         ) {
           return { ok: false, error: "Invalid execution task payload." };
+        }
+        if (
+          payload &&
+          PERSONAL_CREDENTIAL_TOOLS.has(payload.tool) &&
+          input.agentAccessAuthorized !== true
+        ) {
+          return {
+            ok: false,
+            code: "agent_mode_required",
+            error:
+              "Switch to Agent mode to queue this personal account task. Chat can read your connected accounts synchronously.",
+          };
         }
         // A task nobody can claim is not "queued", it is lost: check for a live executor first.
         // Tasks left pending with nobody to claim them alert the owner (throttled per instance).

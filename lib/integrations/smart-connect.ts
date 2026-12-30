@@ -226,7 +226,7 @@ export function connectPlanFor(
   providerId: string,
   returnTo?: string | null
 ): ConnectPlan {
-  const settings = `/settings/integrations#${providerId}`;
+  const settings = connectorSettingsHref(providerId, returnTo);
 
   if (GOOGLE_PRODUCTS.has(providerId)) {
     const connectUrl = reauthorizationUrl(providerId, returnTo);

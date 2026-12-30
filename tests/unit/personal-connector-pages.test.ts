@@ -140,10 +140,12 @@ it.each([
       canManage: true,
       configured: true,
     });
-    expect(findProps(tree, SmartConnectCenter)).toMatchObject({
-      canConnectIntegrations: true,
-    });
     expect(m.details).toHaveBeenCalledExactlyOnceWith("workspace-a", userId);
+    const directory = await Page({ searchParams: Promise.resolve({}) });
+    expect(findProps(directory, SmartConnectCenter)).toMatchObject({
+      canConnectIntegrations: true,
+      lang,
+    });
     assert.equal(m.phase(), undefined);
   }
 );

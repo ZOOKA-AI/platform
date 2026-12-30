@@ -16,6 +16,9 @@ import {
   OAUTH_PROVIDERS,
 } from "@/lib/integrations/oauth/config";
 import { getOAuthConnection } from "@/lib/integrations/oauth/store";
+import { getTiktokAccess } from "@/lib/integrations/tiktok/store";
+import { getTiktokConnectionView } from "@/lib/integrations/tiktok/store";
+import { integrationActor } from "@/lib/integrations/db-phase";
 
 const GOOGLE_PROVIDERS = ["google_drive", "gmail", "google_calendar"];
 
@@ -50,6 +53,11 @@ export async function getLiveIntegrationStatus(
   const connected = new Set<string>();
   const needsReconnect = new Set<string>();
   const invalidCredentials = new Set<string>();
+  const actor = integrationActor(runDb, organizationId);
+  let hasGoogleGrant = false;
+  if (!actor) {
+    return { connected, needsReconnect, invalidCredentials, hasGoogleGrant };
+  }
 
   const tiktok = await runDb(() => getTiktokConnectionView(organizationId, actor.userId));
   if (tiktok.connected) {
@@ -148,5 +156,5 @@ export async function getLiveIntegrationStatus(
     }
   });
 
-  return { connected, needsReconnect, invalidCredentials };
+  return { connected, needsReconnect, invalidCredentials, hasGoogleGrant };
 }

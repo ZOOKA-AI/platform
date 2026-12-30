@@ -3,6 +3,7 @@ import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { isGoogleDriveConfigured } from "@/lib/integrations/google-drive/server";
 import { getLiveIntegrationStatus } from "@/lib/integrations/live-status";
+import { requireWorkspaceRole } from "@/lib/auth/workspace";
 
 /**
  * Lightweight read-only answer to "which accounts have I connected?"

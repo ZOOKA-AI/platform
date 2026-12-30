@@ -89,6 +89,9 @@ beforeAll(async () => {
       }
     }
   }
+  await pg.exec(
+    'ALTER TABLE "AgentTask" ADD COLUMN IF NOT EXISTS "actorUserId" uuid;'
+  );
 });
 
 beforeEach(async () => {
@@ -113,8 +116,8 @@ afterAll(async () => {
 
 async function task(title: string): Promise<string> {
   const rows = await pg.query<{ id: string }>(
-    `insert into "AgentTask" (title, instruction, status, "organizationId") values ($1, 'x', 'pending', $2) returning id`,
-    [title, ORG]
+    `insert into "AgentTask" (title, instruction, status, "organizationId", "actorUserId") values ($1, 'x', 'pending', $2, $3) returning id`,
+    [title, ORG, ORG]
   );
   return rows.rows[0].id;
 }

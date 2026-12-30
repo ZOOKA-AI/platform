@@ -4,10 +4,13 @@ import { ChevronDown, Search } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBilling } from "@/components/billing-provider";
+import { ConnectorAccessNotice } from "@/components/connector-access-notice";
 import { ConnectorLogo } from "@/components/connector-logo";
 import {
   GoogleWorkspaceConsentNotice,
   googleWorkspaceAccess,
+  googleWorkspaceProvider,
+  isGoogleWorkspaceHandoff,
 } from "@/components/google-workspace-consent-notice";
 import { toast } from "@/components/toast";
 import { TokenConnectionControl } from "@/components/token-connection-control";
@@ -255,6 +258,7 @@ export function SmartConnectCenter({
 
   const canManage = Boolean(data?.canTest) && !isGuest;
   const canConnect = !isGuest && (canConnectIntegrations ?? billingCanConnect);
+  const allowedByPlan = canConnect;
 
   const returnTo = chatId ? `/chat/${chatId}` : null;
 
@@ -353,12 +357,22 @@ export function SmartConnectCenter({
 
   const go = useCallback(
     (plan: Plan, url: string) => {
+      if (
+        googleConsentPlan(plan, url) &&
+        invalidGoogleConsent(plan, url)
+      ) {
+        toast({
+          type: "error",
+          description: ar ? "اختيار صلاحيات Google غير صالح." : "Invalid Google permission selection.",
+        });
+        return;
+      }
       if (chatId) {
         savePendingTask(chatId, plan.providerId);
       }
       window.location.assign(url);
     },
-    [chatId]
+    [ar, chatId]
   );
 
   const connect = useCallback(
@@ -482,6 +496,19 @@ export function SmartConnectCenter({
           plan.tokenHint?.[lang] ?? (ar ? "مفتاح الوصول" : "Access key")
         }
       />
+      {chatId && connectionChanges[plan.providerId] === true && (
+        <Button
+          onClick={() =>
+            go(
+              plan,
+              `/chat/${chatId}?connected=${encodeURIComponent(plan.providerId)}`
+            )
+          }
+          type="button"
+        >
+          {ar ? "متابعة طلبك في المحادثة" : "Continue your request in chat"}
+        </Button>
+      )}
     </>
   );
 
@@ -590,15 +617,15 @@ export function SmartConnectCenter({
       </p>
     );
   }
-  const setupRestriction = canManage
-    ? allowedByPlan
-      ? null
-      : ar
-        ? "الباقة الحالية لا تشمل ربط الخدمات."
-        : "The current plan does not include service connections."
-    : ar
-      ? "الربط متاح لمالك مساحة العمل أو مديرها."
-      : "Only a workspace owner or admin can connect.";
+  const setupRestriction = !canManage
+    ? ar
+      ? "سجّل الدخول لربط حساباتك الشخصية وإدارتها."
+      : "Sign in to connect and manage your own accounts."
+    : !allowedByPlan
+      ? ar
+        ? "الربط غير متاح لهذه المساحة الآن. حدّث الصفحة أو راجع مسؤول المساحة."
+        : "Connections are unavailable for this workspace right now. Refresh the page or contact a workspace admin."
+      : null;
 
   const connectedPlans = (data.plans ?? []).filter(
     (plan) => connectionFilter(stateOf(plan)) === "connected"
@@ -699,6 +726,11 @@ export function SmartConnectCenter({
         </button>
       </div>
 
+      <ConnectorAccessNotice
+        lang={lang}
+        showUpgrade={!isGuest && !hasAgentPlan}
+      />
+
       {popular.length > 0 && (
         <section aria-label={ar ? "الأكثر استخدامًا" : "Popular"}>
           <ul className="-mx-3 flex snap-x [scrollbar-width:none] gap-2 overflow-x-auto px-3 pb-1">
@@ -787,11 +819,15 @@ export function SmartConnectCenter({
               : "Reconnect"
             : plan.action === "advanced"
               ? ar
-                ? "دليل الإعداد"
-                : "Setup guide"
-              : ar
-                ? "ربط"
-                : "Connect";
+                ? "افتح دليل الإعداد"
+                : "Open setup guide"
+              : plan.action === "token"
+                ? ar
+                  ? "خيارات الربط"
+                  : "Connection options"
+                : ar
+                  ? "ربط"
+                  : "Connect";
           const manualNotice =
             probe?.state === "VERIFIED"
               ? manualVercelNotice(provider, probe.detail, lang)
@@ -1178,6 +1214,13 @@ export function SmartConnectCenter({
                 <GoogleWorkspaceConsentNotice
                   access={consent.readOnlyConnectUrl ? "choice" : googleAccess}
                   ar={ar}
+                  provider={
+                    googleWorkspaceProvider(
+                      consent.readOnlyConnectUrl ?? consent.connectUrl
+                    ) ??
+                    googleWorkspaceProvider(consent.connectUrl) ??
+                    consent.providerId
+                  }
                 />
               )}
               <ul className="flex flex-col gap-1 text-sm">
@@ -1214,25 +1257,37 @@ export function SmartConnectCenter({
                 </p>
               )}
               <DialogFooter className="flex-col gap-2 sm:flex-row sm:space-x-0">
-                {consent.readOnlyConnectUrl && (
+                {consent.readOnlyConnectUrl ? (
+                  <>
+                    <Button
+                      className="min-h-11"
+                      onClick={() =>
+                        go(consent, consent.readOnlyConnectUrl as string)
+                      }
+                      variant="default"
+                    >
+                      {ar ? "قراءة فقط" : "Read only"}
+                    </Button>
+                    <Button
+                      className="min-h-11"
+                      onClick={() => go(consent, consent.connectUrl)}
+                      variant="outline"
+                    >
+                      {ar
+                        ? "متابعة بالقراءة والإرسال"
+                        : "Continue with read and send access"}
+                    </Button>
+                  </>
+                ) : (
                   <Button
                     className="min-h-11"
-                    onClick={() =>
-                      go(consent, consent.readOnlyConnectUrl as string)
-                    }
-                    variant="outline"
+                    onClick={() => go(consent, consent.connectUrl)}
                   >
-                    {ar ? "قراءة فقط" : "Read only"}
+                    {ar
+                      ? "متابعة إلى شاشة التفويض"
+                      : "Continue to consent screen"}
                   </Button>
                 )}
-                <Button
-                  className="min-h-11"
-                  onClick={() => go(consent, consent.connectUrl)}
-                >
-                  {ar
-                    ? "متابعة إلى شاشة التفويض"
-                    : "Continue to consent screen"}
-                </Button>
               </DialogFooter>
             </>
           )}

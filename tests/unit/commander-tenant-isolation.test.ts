@@ -6,6 +6,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { afterAll, beforeAll, beforeEach, test, vi } from "vitest";
 import { schema } from "./drizzle-fixture";
 import { requireTestFixture } from "./require-test-fixture";
+import { applyTaskActorFixture } from "../helpers/task-actor-schema";
 
 /**
  * Cross-tenant isolation for the agent command center, on a real PostgreSQL
@@ -30,6 +31,15 @@ vi.mock("@/lib/db/queries", () => ({
   },
 }));
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/saas/entitlements", () => ({
+  getWorkspaceEntitlements: async (
+    organizationId: string,
+    runDb: <Result>(work: () => Promise<Result>) => Promise<Result>
+  ) => {
+    assert.equal(organizationId, ORG_A);
+    return runDb(async () => ({ isPaid: true, plan: "pro" }));
+  },
+}));
 
 const CENTER = "@/lib/agents/command-center";
 let center: typeof import("@/lib/agents/command-center");
@@ -400,9 +410,11 @@ test("approval is not reusable after the worker payload changes", async () => {
   const registered = await register(ORG_A, "alpha-payload-bound-worker");
   const task = await center.createTask({
     organizationId: ORG_A,
+    actorUserId: USER_A,
     title: "Use a browser",
     instruction: "Open the requested page.",
     payload: {
+      tool: "browser_task_run",
       startUrl: "https://example.com",
       steps: [{ action: "click", selector: "#first" }],
     },

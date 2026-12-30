@@ -68,13 +68,8 @@ export async function heartbeat(executionId: string, organizationId: string) {
  * twice, so a person decides.
  */
 export async function reclaimExpiredLeases(
-  runInTenant: <T>(organizationId: string, fn: () => Promise<T>) => Promise<T>,
-  expired: Array<{
-    executionId: string;
-    taskId: string;
-    organizationId: string;
-    tool?: string;
-  }>,
+  runInTenant: <T>(organizationId: string, fn: () => Promise<T>, userId?: string | null) => Promise<T>,
+  expired: Array<{ executionId: string; taskId: string; organizationId: string; tool?: string; actorUserId?: string | null }>,
   retrySafe: (tool: string) => boolean = () => false
 ) {
   const repaired: string[] = [];

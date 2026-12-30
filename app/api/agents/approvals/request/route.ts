@@ -10,6 +10,7 @@ import {
 import { hasScope, requestApproval } from "@/lib/agents/command-center";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
 import { fields, validateJson } from "@/lib/validation/api";
+import { getTask } from "@/lib/agents/command-center";
 
 async function POSTHandler(request: Request) {
   const caller = await resolveCaller(request);

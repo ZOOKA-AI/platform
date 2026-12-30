@@ -10,12 +10,19 @@ const fixture = vi.hoisted(() => ({
   live: vi.fn(),
 }));
 
-vi.mock("@/lib/auth/workspace", () => ({
-  getWorkspaceContext: () => ({
+vi.mock("@/lib/auth/workspace", () => {
+  const context = {
     organizationId: "tenant",
-    user: { type: "regular" },
+    user: { id: "user-settings", type: "regular" },
     role: "owner",
-  }),
+  };
+  return {
+    getWorkspaceContext: () => context,
+    requireWorkspaceRole: async () => context,
+  };
+});
+vi.mock("@/lib/integrations/db-phase", () => ({
+  integrationDbPhases: () => (work: () => Promise<unknown>) => work(),
 }));
 vi.mock("@/lib/db/request-tenant", () => ({
   withTenantPage: (page: unknown) => page,

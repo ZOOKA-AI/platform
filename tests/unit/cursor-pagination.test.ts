@@ -1,21 +1,19 @@
 import assert from "node:assert/strict";
 
 import postgres from "postgres";
-import { afterAll, beforeAll, describe, test, vi } from "vitest";
-import { requireTestFixture } from "./require-test-fixture";
+import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
 vi.mock("@/lib/db/queries", () => ({
   get db() {
-    throw new Error(
-      "shared connection used: the request escaped its tenant scope"
-    );
+    throw new Error("shared connection used: the request escaped its tenant scope");
   },
 }));
 
-import { createTask, listTaskPage } from "@/lib/agents/command-center";
 import { withCommanderScope } from "@/lib/agents/commander-scope";
+import { createTask, listTaskPage } from "@/lib/agents/command-center";
 import { decodeCursor, encodeCursor } from "@/lib/agents/pagination";
 
 const ADMIN = process.env.ZOOKA_TEST_PG_ADMIN;
@@ -34,11 +32,8 @@ describe("cursor codec", () => {
     const id = "0b7f0c74-7f1e-4a0e-9c1a-6d0a1f3c9e21";
     const decoded = decodeCursor(encodeCursor(when, id));
     assert.ok(decoded);
-    assert.equal(requireTestFixture(decoded).id, id);
-    assert.equal(
-      requireTestFixture(decoded).createdAt.toISOString(),
-      when.toISOString()
-    );
+    assert.equal(decoded!.id, id);
+    assert.equal(decoded!.createdAt.toISOString(), when.toISOString());
 
     for (const bad of [
       "",
@@ -47,9 +42,7 @@ describe("cursor codec", () => {
       "!!!not base64!!!",
       Buffer.from("no-separator").toString("base64url"),
       Buffer.from("2026-11-16T00:00:00Z|not-a-uuid").toString("base64url"),
-      Buffer.from("not-a-date|0b7f0c74-7f1e-4a0e-9c1a-6d0a1f3c9e21").toString(
-        "base64url"
-      ),
+      Buffer.from("not-a-date|0b7f0c74-7f1e-4a0e-9c1a-6d0a1f3c9e21").toString("base64url"),
       "x".repeat(201),
     ]) {
       assert.equal(decodeCursor(bad as string), null, String(bad));
@@ -64,39 +57,8 @@ describe.skipIf(!ready)("execution history paging on real PostgreSQL", () => {
     admin = postgres(ADMIN as string, { max: 1 });
     await admin.unsafe("select pg_advisory_lock(727272)");
 
-    const files = [
-      "0027_agent_command_center.sql",
-      "pending/0028_agent_tenant_scope.sql",
-      "pending/0030_agent_rls_policies.sql",
-      "pending/0031_tenant_runtime_role.sql",
-      "pending/0033_decision_audit_uniqueness.sql",
-      "pending/0038_schedule_and_agent_model.sql",
-      "pending/0039_launch_plan.sql",
-      "pending/0040_agent_tools_and_instructions.sql",
-      "pending/0041_workspace_projects.sql",
-      "pending/0034_agent_execution.sql",
-    ];
-    for (const name of files) {
-      const body = readFileSync(
-        join(process.cwd(), "lib/db/migrations", name),
-        "utf8"
-      );
-      for (const part of body.split("--> statement-breakpoint")) {
-        const statement = part.trim();
-        if (!statement) {
-          continue;
-        }
-        try {
-          await admin.unsafe(statement);
-        } catch (error) {
-          if (
-            !/already exists|does not exist/i.test((error as Error).message)
-          ) {
-            throw error;
-          }
-        }
-      }
-    }
+
+    await assertNativeFixtureIntegrity(admin);
     await admin`delete from "AgentApproval"`;
     await admin`delete from "AgentDecision"`;
     await admin`delete from "AgentTask"`;
@@ -134,9 +96,7 @@ describe.skipIf(!ready)("execution history paging on real PostgreSQL", () => {
   }, 120_000);
 
   afterAll(async () => {
-    await admin
-      .unsafe("select pg_advisory_unlock(727272)")
-      .catch(() => undefined);
+    await admin.unsafe("select pg_advisory_unlock(727272)").catch(() => {});
     await admin?.end();
   });
 
@@ -145,15 +105,13 @@ describe.skipIf(!ready)("execution history paging on real PostgreSQL", () => {
     let cursor = null as ReturnType<typeof decodeCursor>;
     let pages = 0;
 
-    while (true) {
+    for (;;) {
       const page = await withCommanderScope(ORG_A, () =>
         listTaskPage({ organizationId: ORG_A, limit: 20, cursor })
       );
       pages += 1;
       seen.push(...page.tasks.map((t) => t.id));
-      if (!page.nextCursor) {
-        break;
-      }
+      if (!page.nextCursor) break;
       cursor = decodeCursor(page.nextCursor);
       assert.ok(cursor, "the server issues cursors it can read back");
       assert.ok(pages < 20, "paging terminates");
@@ -168,16 +126,12 @@ describe.skipIf(!ready)("execution history paging on real PostgreSQL", () => {
   async function readAll(organizationId: string) {
     const rows: { id: string; createdAt: Date }[] = [];
     let cursor = null as ReturnType<typeof decodeCursor>;
-    while (true) {
+    for (;;) {
       const page = await withCommanderScope(organizationId, () =>
         listTaskPage({ organizationId, limit: 40, cursor })
       );
-      rows.push(
-        ...page.tasks.map((t) => ({ id: t.id, createdAt: t.createdAt }))
-      );
-      if (!page.nextCursor) {
-        break;
-      }
+      rows.push(...page.tasks.map((t) => ({ id: t.id, createdAt: t.createdAt })));
+      if (!page.nextCursor) break;
       cursor = decodeCursor(page.nextCursor);
     }
     return rows;
@@ -200,30 +154,20 @@ describe.skipIf(!ready)("execution history paging on real PostgreSQL", () => {
     }
     const tiedGroup = [...groups.values()].find((ids) => ids.length === 5);
     assert.ok(tiedGroup, "the five forced rows share a timestamp");
-    assert.deepEqual(
-      tiedGroup,
-      [...tiedGroup].sort().reverse(),
-      "ties break by id, descending"
-    );
+    assert.deepEqual(tiedGroup, [...tiedGroup].sort().reverse(), "ties break by id, descending");
   });
 
   test("another tenant's rows never appear in this tenant's pages", async () => {
     const page = await withCommanderScope(ORG_A, () =>
       listTaskPage({ organizationId: ORG_A, limit: 100 })
     );
-    assert.equal(
-      page.tasks.filter((t) => t.organizationId !== ORG_A).length,
-      0
-    );
+    assert.equal(page.tasks.filter((t) => t.organizationId !== ORG_A).length, 0);
 
     const other = await withCommanderScope(ORG_B, () =>
       listTaskPage({ organizationId: ORG_B, limit: 100 })
     );
     assert.equal(other.tasks.length, 3);
-    assert.equal(
-      other.tasks.every((t) => t.organizationId === ORG_B),
-      true
-    );
+    assert.equal(other.tasks.every((t) => t.organizationId === ORG_B), true);
   });
 
   test("a cursor from one tenant is useless in another", async () => {
@@ -236,11 +180,7 @@ describe.skipIf(!ready)("execution history paging on real PostgreSQL", () => {
     const bPage = await withCommanderScope(ORG_B, () =>
       listTaskPage({ organizationId: ORG_B, limit: 5, cursor })
     );
-    assert.equal(
-      bPage.tasks.length,
-      0,
-      "the keyset is filtered by tenant, not just by position"
-    );
+    assert.equal(bPage.tasks.length, 0, "the keyset is filtered by tenant, not just by position");
   });
 
   test("the last page says so instead of offering another", async () => {

@@ -76,7 +76,14 @@ export async function getN8nCredentials(
 }
 
 export async function deleteN8nCredentials(organizationId: string, userId: string): Promise<boolean> {
-  return revokePersonalIntegrationConnection(requireConnectorActor(organizationId, userId), "n8n");
+  const actor = requireConnectorActor(organizationId, userId);
+  if (await revokePersonalIntegrationConnection(actor, "n8n")) {
+    return true;
+  }
+  // Disconnect is idempotent for the member: a retry after the grant was already
+  // revoked has nothing left to remove. A row that is still active after the
+  // update is a real storage failure, not a retry.
+  return (await getPersonalIntegrationConnection(actor, "n8n")) === null;
 }
 
 export async function isN8nConnected(organizationId: string, userId: string | null): Promise<boolean> {

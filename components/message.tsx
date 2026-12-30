@@ -727,6 +727,7 @@ const PurePreviewMessage = ({
                     </p>
                     <ToolExecutionCard
                       addToolApprovalResponse={addToolApprovalResponse}
+                      chatId={chatId}
                       isReadonly={isReadonly}
                       ledger={runReport?.data.executions}
                       part={part}

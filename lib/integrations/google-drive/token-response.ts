@@ -32,22 +32,11 @@ export const GOOGLE_READ_SCOPES = [
 export const GOOGLE_CONSENT_SCOPES = {
   workspace: GOOGLE_READ_SCOPES,
   "workspace-read": [GOOGLE_DRIVE_SCOPE, GOOGLE_GMAIL_SCOPE],
-};
-
-export type GoogleConsentProfile = keyof typeof GOOGLE_CONSENT_SCOPES;
-
-export function requestedGoogleConsent(
-  params: URLSearchParams
-): GoogleConsentProfile | null {
-  const access = params.getAll("access");
-  if (access.length > 1 || params.has("product")) {
-    return null;
-  }
-  if (access[0] === "read") {
-    return "workspace-read";
-  }
-  return !access.length || access[0] === "full" ? "workspace" : null;
-}
+  drive: Array.of(GOOGLE_DRIVE_SCOPE),
+  gmail: [GOOGLE_GMAIL_SCOPE, GOOGLE_GMAIL_SEND_SCOPE],
+  "gmail-read": Array.of(GOOGLE_GMAIL_SCOPE),
+  calendar: Array.of(GOOGLE_CALENDAR_SCOPE),
+} satisfies Record<GoogleConsentProfile, readonly string[]>;
 
 export function grantedGoogleScopes(
   reported: string | undefined,
@@ -93,11 +82,8 @@ export function parseGoogleDriveTokens(
     })
     .parse(value);
   const scope = grantedGoogleScopes(parsed.scope, requestedScopes);
-  if (
-    !scope.split(" ").includes(GOOGLE_DRIVE_SCOPE) ||
-    (parsed.token_type && parsed.token_type.toLowerCase() !== "bearer")
-  ) {
-    throw new Error("Google read-only access was not granted");
+  if (parsed.token_type && parsed.token_type.toLowerCase() !== "bearer") {
+    throw new Error("Google did not return a bearer token");
   }
   const refreshToken = parsed.refresh_token ?? previousRefreshToken;
   if (!refreshToken) {

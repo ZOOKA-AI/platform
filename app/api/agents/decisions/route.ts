@@ -1,4 +1,6 @@
 import { z } from "zod";
+
+import { getTask, hasScope, listDecisions, recordDecision } from "@/lib/agents/command-center";
 import {
   badRequest,
   callerOrganizationId,
@@ -7,11 +9,6 @@ import {
   resolveCaller,
   unauthorized,
 } from "@/lib/agents/auth";
-import {
-  hasScope,
-  listDecisions,
-  recordDecision,
-} from "@/lib/agents/command-center";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
 import { fields, validateJson, validateQuery } from "@/lib/validation/api";
 
@@ -80,16 +77,17 @@ async function POSTHandler(request: Request) {
       ? payload.state
       : "PROPOSED";
 
-  const decision = await recordDecision(
-    caller.kind === "agent" ? caller.agent : null,
-    {
-      organizationId: callerOrganizationId(caller),
-      title,
-      body,
-      state,
-      taskId: typeof payload.taskId === "string" ? payload.taskId : null,
-    }
-  );
+  if (parsed.data.taskId && !(await getTask({
+    organizationId: callerOrganizationId(caller), taskId: parsed.data.taskId,
+    viewerUserId: caller.kind === "owner" ? caller.userId : null,
+  }))) return json({ error: "task_not_found" }, 404);
+  const decision = await recordDecision(caller.kind === "agent" ? caller.agent : null, {
+    organizationId: callerOrganizationId(caller),
+    title,
+    body,
+    state,
+    taskId: typeof payload.taskId === "string" ? payload.taskId : null,
+  });
 
   return json({ decision }, 201);
 }

@@ -138,7 +138,8 @@ describe("personal integration provider status and disconnection", () => {
     });
     expect(hasIntegrationAccessToken).toHaveBeenCalledWith(
       workspace.organizationId,
-      "vercel"
+      "vercel",
+      workspace.user.id
     );
     hasIntegrationAccessToken.mockResolvedValue(false);
     expect(await (await call(GET, "vercel")).json()).toMatchObject({

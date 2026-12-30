@@ -296,7 +296,7 @@ test("marks only a definitive invalid refresh grant as expired and stops repeat 
   const otherPerson = "9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
   await seed(original);
   await expect(
-    checkIntegrationReadiness(workspace, "notion")
+    checkIntegrationReadiness(workspace, "notion", personPhase())
   ).resolves.toMatchObject({
     connected: true,
     verified: false,
@@ -312,7 +312,7 @@ test("marks only a definitive invalid refresh grant as expired and stops repeat 
   expect(row.tokens.notionRefreshRejected).toBe(true);
   expect(row.tokens.refreshToken).toBeUndefined();
   await expect(
-    checkIntegrationReadiness(workspace, "notion")
+    checkIntegrationReadiness(workspace, "notion", personPhase())
   ).resolves.toMatchObject({
     connected: false,
     verified: false,

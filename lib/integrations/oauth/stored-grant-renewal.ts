@@ -2,8 +2,10 @@ import "server-only";
 
 import {
   type IntegrationTokens,
+  getIntegrationTokenBundle,
   readActiveTokenSnapshot,
   replaceTokensIfUnchanged,
+  updateIntegrationTokensIfUnchanged,
 } from "@/lib/integrations/catalog";
 import type { IntegrationDbPhase } from "@/lib/integrations/db-phase";
 import { runExclusive } from "@/lib/integrations/tiktok/single-flight";
@@ -42,10 +44,34 @@ export function renewStoredGrant(input: {
   ) => Promise<RenewedGrant | null>;
 }): Promise<string | null> {
   const { workspaceId, providerId, runDb } = input;
-  return runExclusive(`oauth-renew:${providerId}:${workspaceId}`, async () => {
-    const snapshot = await runDb(() =>
-      readActiveTokenSnapshot(workspaceId, providerId)
-    );
+  // Personal connections (#539) are renewed against the owner's own grant, keyed by
+  // the server-resolved actor bound to this DB phase. A plain phase keeps the legacy
+  // workspace renewal contract used by the one-tap callers and their tests.
+  const actor =
+    runDb.actor?.organizationId === workspaceId ? runDb.actor : null;
+  return runExclusive(`oauth-renew:${providerId}:${workspaceId}:${actor?.userId ?? "workspace"}`, async () => {
+    const snapshot = actor
+      ? await runDb(async () => {
+          const bundle = await getIntegrationTokenBundle(
+            workspaceId,
+            providerId,
+            actor.userId,
+            { recordUse: false }
+          );
+          return bundle
+            ? {
+                encrypted: bundle.encryptedTokens,
+                tokens: bundle.tokens,
+                connectionId: bundle.connectionId,
+              }
+            : null;
+        })
+      : await runDb(async () => {
+          const legacy = await readActiveTokenSnapshot(workspaceId, providerId);
+          return legacy
+            ? { ...legacy, connectionId: null as string | null }
+            : null;
+        });
     if (!snapshot) {
       return null;
     }
@@ -76,13 +102,23 @@ export function renewStoredGrant(input: {
       expiresAt,
     };
     const stored = await runDb(() =>
-      replaceTokensIfUnchanged({
-        workspaceId,
-        providerId,
-        previousEncrypted: snapshot.encrypted,
-        tokens,
-        expiresAt: expiresAt ? new Date(expiresAt) : null,
-      })
+      actor
+        ? updateIntegrationTokensIfUnchanged({
+            workspaceId,
+            userId: actor.userId,
+            providerId,
+            connectionId: snapshot.connectionId as string,
+            previousEncryptedTokens: snapshot.encrypted,
+            tokens,
+            expiresAt: expiresAt ? new Date(expiresAt) : null,
+          })
+        : replaceTokensIfUnchanged({
+            workspaceId,
+            providerId,
+            previousEncrypted: snapshot.encrypted,
+            tokens,
+            expiresAt: expiresAt ? new Date(expiresAt) : null,
+          })
     );
     return stored ? accessToken : null;
   });

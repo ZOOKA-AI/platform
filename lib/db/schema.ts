@@ -740,6 +740,7 @@ export const workspaceSecret = pgTable(
     createdBy: uuid("createdBy").references(() => user.id, {
       onDelete: "set null",
     }),
+    lastModifiedBy: uuid("lastModifiedBy"),
     createdAt: timestamp("createdAt", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -1027,6 +1028,8 @@ export const agentSchedule = pgTable(
     nextRunAt: timestamp("nextRunAt", { withTimezone: true }),
     lastRunAt: timestamp("lastRunAt", { withTimezone: true }),
     createdBy: varchar("createdBy", { length: 64 }).notNull().default("owner"),
+    // Authenticated full creator copied to materialised tasks; never inferred from createdBy.
+    actorUserId: uuid("actorUserId"),
     createdAt: timestamp("createdAt", { withTimezone: true })
       .notNull()
       .defaultNow(),

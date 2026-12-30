@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => ({
     listWorkspaceIntegrations: vi.fn(),
     saveIntegrationConnection: vi.fn(),
     hasIntegrationAccessToken: vi.fn(),
+    getIntegrationTokenBundle: vi.fn(),
+    updateIntegrationTokensIfUnchanged: vi.fn(),
   },
   oauth: {
     getStoredOAuthTokenBundle: vi.fn(),
@@ -176,7 +178,7 @@ function encryptedGoogle(accessToken: string, expiresAt: number) {
       accessToken,
       refreshToken: "synthetic-refresh",
       expiresAt,
-      scope: "https://www.googleapis.com/auth/drive.readonly",
+      scope: GOOGLE_DRIVE_SCOPE,
     }),
     GOOGLE_KEY
   );
@@ -211,6 +213,40 @@ beforeEach(({ expect }) => {
     async (org: string, provider: string) => {
       assertDb(expect, org);
       return stored.get(key(org, provider)) ?? null;
+    }
+  );
+  mocks.catalog.getIntegrationTokenBundle.mockImplementation(
+    async (org: string, provider: string, userId: string) => {
+      expect(userId).toBe(actors.get(org));
+      const tokens = await mocks.catalog.getIntegrationTokens(
+        org,
+        provider,
+        userId
+      );
+      if (!tokens) return null;
+      const scopes =
+        provider === "google_drive"
+          ? [GOOGLE_DRIVE_SCOPE, GOOGLE_GMAIL_SCOPE, GOOGLE_CALENDAR_SCOPE]
+          : [];
+      return {
+        tokens,
+        connectionId: "synthetic-connection",
+        encryptedTokens: "synthetic-ciphertext",
+        scopes,
+      };
+    }
+  );
+  mocks.catalog.updateIntegrationTokensIfUnchanged.mockImplementation(
+    async (input: {
+      workspaceId: string;
+      userId: string;
+      providerId: string;
+      tokens: Record<string, unknown>;
+    }) => {
+      assertDb(expect, input.workspaceId);
+      expect(input.userId).toBe(actors.get(input.workspaceId));
+      stored.set(key(input.workspaceId, input.providerId), input.tokens);
+      return true;
     }
   );
   mocks.catalog.hasIntegrationAccessToken.mockImplementation(
@@ -403,7 +439,12 @@ for (const tenantMode of ["on", "off"]) {
       expect(mocks.catalog.markConnectionError).toHaveBeenCalledWith(
         ORG_A,
         "slack",
-        "provider returned 401"
+        "provider returned 401",
+        USER_A,
+        expect.objectContaining({
+          connectionId: "synthetic-connection",
+          encryptedTokens: "synthetic-ciphertext",
+        })
       );
       expect(mocks.catalog.appendAudit).not.toHaveBeenCalled();
     });
@@ -569,10 +610,14 @@ for (const tenantMode of ["on", "off"]) {
       expect(token).toBeNull();
       expect(
         mocks.google.deleteGoogleDriveConnectionIfUnchanged
-      ).toHaveBeenCalledWith({
-        organizationId: ORG_A,
-        connectionId: "connection-a",
-      });
+      ).toHaveBeenCalledWith(
+        expect.objectContaining({
+          organizationId: ORG_A,
+          userId: USER_A,
+          connectionId: "connection-a",
+          previousEncryptedTokens: expect.any(String),
+        })
+      );
       expect(seen).toHaveLength(2);
     });
 
@@ -819,7 +864,12 @@ for (const tenantMode of ["on", "off"]) {
         expect(mocks.catalog.markConnectionError).toHaveBeenCalledWith(
           ORG_A,
           provider,
-          expect.any(String)
+          expect.any(String),
+          USER_A,
+          expect.objectContaining({
+            connectionId: "synthetic-connection",
+            encryptedTokens: "synthetic-ciphertext",
+          })
         );
         expect(seen).toHaveLength(2);
       }
@@ -876,7 +926,7 @@ for (const tenantMode of ["on", "off"]) {
     });
 
     it("keeps a catalog refresh and later stored connection reads in separate phases", async () => {
-      const expired = encryptGoogleDriveTokens(
+      let encryptedTokens = encryptGoogleDriveTokens(
         JSON.stringify({
           accessToken: "synthetic-old",
           refreshToken: "synthetic-refresh",
@@ -888,7 +938,26 @@ for (const tenantMode of ["on", "off"]) {
       mocks.google.getGoogleDriveConnection.mockImplementation(
         async (org: string) => {
           assertDb(expect, org);
-          return { connectionId: "qa-google", encryptedTokens: expired };
+          return { connectionId: "qa-google", encryptedTokens };
+        }
+      );
+      mocks.google.updateGoogleDriveConnectionIfUnchanged.mockImplementation(
+        async (input: {
+          organizationId: string;
+          userId: string;
+          connectionId: string;
+          previousEncryptedTokens: string;
+          encryptedTokens: string;
+        }) => {
+          assertDb(expect, ORG_A);
+          expect(input).toMatchObject({
+            organizationId: ORG_A,
+            userId: USER_A,
+            connectionId: "qa-google",
+            previousEncryptedTokens: encryptedTokens,
+          });
+          encryptedTokens = input.encryptedTokens;
+          return true;
         }
       );
       fakeHttp(expect, () =>

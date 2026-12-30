@@ -6,6 +6,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { afterAll, beforeAll, beforeEach, describe, test, vi } from "vitest";
 import { schema } from "./drizzle-fixture";
 import { requireTestFixture } from "./require-test-fixture";
+import { applyTaskActorFixture } from "../helpers/task-actor-schema";
 
 /**
  * Commander concurrency and authorization.
@@ -129,6 +130,8 @@ beforeAll(async () => {
       "utf8"
     )
   );
+  // Command Center now records the authenticated actor and agent usage columns from 0083.
+  await applyTaskActorFixture(pg);
   db = drizzle(pg, { schema });
   holder.db = db;
 }, 60_000);

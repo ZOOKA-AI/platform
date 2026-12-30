@@ -10,6 +10,7 @@ import {
 } from "@/lib/legal-entity";
 
 const root = process.cwd();
+const syntheticIdentity = process.env.ZOOKA_LOCAL_TEST_IDENTITY === "1";
 
 describe("legal pages name the operator", () => {
   for (const page of ["app/terms/page.tsx", "app/privacy/page.tsx"]) {
@@ -23,9 +24,15 @@ describe("legal pages name the operator", () => {
     });
   }
 
-  it("the entity is the trading company, not a placeholder", () => {
+  it.skipIf(syntheticIdentity)("the licensed operator and monitored inbox are configured", () => {
     expect(LEGAL_ENTITY_NAME.en).toMatch(/Royal Haroon/i);
     expect(LEGAL_ADDRESS.en).toMatch(/Ras Al Khaimah/i);
+    expect(CONTACT_EMAIL).toMatch(/@zooka-ai\.com$/);
+  });
+
+  it.skipIf(!syntheticIdentity)("uses only synthetic operator data during a local test", () => {
+    expect(LEGAL_ENTITY_NAME.en).toBe("Synthetic unit-test operator");
+    expect(LEGAL_ADDRESS.en).toBe("Synthetic unit-test address");
     expect(CONTACT_EMAIL).toMatch(/@zooka-ai\.com$/);
   });
 

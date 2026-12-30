@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import { validateN8nCredentials } from "@/lib/integrations/n8n/server";
 import {
   deleteN8nCredentials,
@@ -9,6 +8,7 @@ import {
   saveN8nCredentials,
 } from "@/lib/integrations/n8n/store";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 
 export async function GET() {
   const context = await requireWorkspaceRole("member");
@@ -74,12 +74,8 @@ export async function DELETE() {
   if (!context || context.user.type !== "regular") {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  if (!["owner", "admin"].includes(context.role)) {
-    return NextResponse.json({ error: "forbidden" }, { status: 403 });
-  }
-  const disconnected = await deleteN8nCredentials(context.organizationId).catch(
-    () => false
-  );
+  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
+  const disconnected = await runDb(() => deleteN8nCredentials(context.organizationId, context.user.id)).catch(() => false);
   if (!disconnected) {
     return NextResponse.json({ error: "disconnect_failed" }, { status: 503 });
   }

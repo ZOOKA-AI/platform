@@ -173,6 +173,7 @@ test("an approval request needs a reason and lands pending the owner", async () 
   assert.equal(noReason.status, 400);
   assert.equal((await noReason.json()).reason, "reason_required");
 
+  h.getTask.mockResolvedValue({ id: "3f1c2b4a-5d6e-4f70-8a91-0b2c3d4e5f60" });
   h.requestApproval.mockResolvedValue({ id: "approval-1", status: "pending" });
   const ok = await approvalPOST(
     req({

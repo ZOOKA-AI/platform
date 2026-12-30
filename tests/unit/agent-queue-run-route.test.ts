@@ -62,6 +62,7 @@ test.each(["batchSize", "perOrganizationLimit", "globalLimit"])(
     expect(mocks.runScheduler).toHaveBeenCalledWith(
       {
         organizationId: owner.organizationId,
+        viewerUserId: owner.user.id,
         batchSize: 1,
         dispatchTimeoutMs: expect.any(Number),
       },
@@ -76,6 +77,7 @@ test("a small batch keeps the configured admission limits and shorter deadline",
   expect(mocks.runScheduler).toHaveBeenCalledWith(
     {
       organizationId: owner.organizationId,
+      viewerUserId: owner.user.id,
       batchSize: 1,
       dispatchTimeoutMs: 500,
     },

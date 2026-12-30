@@ -219,8 +219,23 @@ beforeEach(({ expect }) => {
     return connection;
   });
   m.googleUpdate.mockImplementation(
-    async (input: { organizationId: string }) => {
+    async (input: {
+      organizationId: string;
+      userId: string;
+      providerId: string;
+      connectionId: string;
+      previousEncryptedTokens: string;
+      encryptedTokens: string;
+    }) => {
       assertDb(expect, input.organizationId);
+      if (
+        input.userId !== USER ||
+        input.providerId !== "google_drive" ||
+        input.connectionId !== connection.connectionId ||
+        input.previousEncryptedTokens !== connection.encryptedTokens
+      )
+        return false;
+      connection = { ...connection, encryptedTokens: input.encryptedTokens };
       return true;
     }
   );

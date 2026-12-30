@@ -1,33 +1,27 @@
 import "server-only";
 
+import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+
 import {
   getIntegrationTokenBundle,
   type PersonalCredentialVersion,
   markConnectionError,
 } from "@/lib/integrations/catalog";
-import {
-  type IntegrationDbPhase,
-  inCurrentIntegrationScope,
-} from "@/lib/integrations/db-phase";
 
 const GRAPH = "https://graph.facebook.com/v21.0";
 
 export const INSTAGRAM_NOT_CONNECTED =
   "Instagram is not connected for this workspace. Connect it from Settings → Integrations (paste the page access token) first.";
 
-interface Credentials {
-  token: string;
-  igUserId: string;
-  handle: string | null;
-}
+type Credentials = PersonalCredentialVersion & { token: string; igUserId: string; handle: string | null };
 
 export async function getInstagramCredentials(
   workspaceId: string,
   userId: string | null
 ): Promise<Credentials | null> {
-  const tokens = await getIntegrationTokens(workspaceId, "instagram");
-  const token =
-    typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
+  const bundle = await getIntegrationTokenBundle(workspaceId, "instagram", userId);
+  const tokens = bundle?.tokens;
+  const token = typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
   const igUserId =
     typeof tokens?.igUserId === "string" && tokens.igUserId !== ""
       ? tokens.igUserId
@@ -44,7 +38,8 @@ export async function getInstagramCredentials(
 }
 
 type GraphResult =
-  { ok: true; data: Record<string, unknown> } | { ok: false; error: string };
+  | { ok: true; data: Record<string, unknown> }
+  | { ok: false; error: string };
 
 async function graphRequest(
   credentials: Credentials,
@@ -97,24 +92,23 @@ async function graphRequest(
   }
 }
 
-export async function getInstagramProfile(
-  workspaceId: string,
-  runDb: IntegrationDbPhase = inCurrentIntegrationScope
-) {
-  const credentials = await runDb(() => getInstagramCredentials(workspaceId));
+export async function getInstagramProfile(workspaceId: string, runDb: IntegrationDbPhase = inCurrentIntegrationScope) {
+  const credentials = await runDb(() => getInstagramCredentials(workspaceId, integrationActor(runDb, workspaceId)?.userId ?? null));
   if (!credentials) {
     return { ok: false as const, error: INSTAGRAM_NOT_CONNECTED };
   }
-  const result = await graphRequest(credentials, `/${credentials.igUserId}`, {
-    body: {
-      fields:
-        "username,name,biography,followers_count,follows_count,media_count,profile_picture_url,website",
-    },
-  });
+  const result = await graphRequest(
+    credentials,
+    `/${credentials.igUserId}`,
+    {
+      body: {
+        fields:
+          "username,name,biography,followers_count,follows_count,media_count,profile_picture_url,website",
+      },
+    }
+  );
   if (!result.ok) {
-    await runDb(() =>
-      markConnectionError(workspaceId, "instagram", result.error)
-    );
+    await runDb(() => markConnectionError(workspaceId, "instagram", result.error, integrationActor(runDb, workspaceId)?.userId ?? null, credentials));
     return result;
   }
   return { ok: true as const, data: result.data };
@@ -141,9 +135,7 @@ export async function listInstagramMedia(
     }
   );
   if (!result.ok) {
-    await runDb(() =>
-      markConnectionError(workspaceId, "instagram", result.error)
-    );
+    await runDb(() => markConnectionError(workspaceId, "instagram", result.error, integrationActor(runDb, workspaceId)?.userId ?? null, credentials));
     return result;
   }
   const items = Array.isArray(result.data.data)
@@ -153,7 +145,7 @@ export async function listInstagramMedia(
 }
 
 const POLL_ATTEMPTS = 6;
-const POLL_DELAY_MS = 4000;
+const POLL_DELAY_MS = 4_000;
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -188,13 +180,12 @@ export async function publishInstagramMedia(
   }
 
   const containerBody: Record<string, string> = {
-    caption: input.caption.slice(0, 2200),
+    caption: input.caption.slice(0, 2_200),
   };
   if (videoUrl) {
     containerBody.media_type = "REELS";
     containerBody.video_url = videoUrl;
-    containerBody.share_to_feed =
-      input.shareToFeed === false ? "false" : "true";
+    containerBody.share_to_feed = input.shareToFeed === false ? "false" : "true";
   } else if (imageUrl) {
     containerBody.image_url = imageUrl;
   }
@@ -205,18 +196,13 @@ export async function publishInstagramMedia(
     { method: "POST", body: containerBody }
   );
   if (!created.ok) {
-    await runDb(() =>
-      markConnectionError(workspaceId, "instagram", created.error)
-    );
+    await runDb(() => markConnectionError(workspaceId, "instagram", created.error, integrationActor(runDb, workspaceId)?.userId ?? null, credentials));
     return created;
   }
   const creationId =
     typeof created.data.id === "string" ? created.data.id : null;
   if (!creationId) {
-    return {
-      ok: false as const,
-      error: "Instagram did not return a container id.",
-    };
+    return { ok: false as const, error: "Instagram did not return a container id." };
   }
 
   for (let attempt = 0; attempt < POLL_ATTEMPTS; attempt += 1) {
@@ -236,9 +222,7 @@ export async function publishInstagramMedia(
           typeof status.data.status === "string"
             ? status.data.status
             : "Instagram could not process the media.";
-        await runDb(() =>
-          markConnectionError(workspaceId, "instagram", detail)
-        );
+        await runDb(() => markConnectionError(workspaceId, "instagram", detail, integrationActor(runDb, workspaceId)?.userId ?? null, credentials));
         return { ok: false as const, error: detail };
       }
     }
@@ -253,13 +237,10 @@ export async function publishInstagramMedia(
     { method: "POST", body: { creation_id: creationId } }
   );
   if (!published.ok) {
-    await runDb(() =>
-      markConnectionError(workspaceId, "instagram", published.error)
-    );
+    await runDb(() => markConnectionError(workspaceId, "instagram", published.error, integrationActor(runDb, workspaceId)?.userId ?? null, credentials));
     return published;
   }
-  const mediaId =
-    typeof published.data.id === "string" ? published.data.id : null;
+  const mediaId = typeof published.data.id === "string" ? published.data.id : null;
   let permalink: string | null = null;
   if (mediaId) {
     const details = await graphRequest(credentials, `/${mediaId}`, {
@@ -267,9 +248,7 @@ export async function publishInstagramMedia(
     });
     if (details.ok) {
       permalink =
-        typeof details.data.permalink === "string"
-          ? details.data.permalink
-          : null;
+        typeof details.data.permalink === "string" ? details.data.permalink : null;
     }
   }
   return {
@@ -278,9 +257,7 @@ export async function publishInstagramMedia(
       mediaId,
       creationId,
       permalink,
-      account: credentials.handle
-        ? `@${credentials.handle}`
-        : credentials.igUserId,
+      account: credentials.handle ? `@${credentials.handle}` : credentials.igUserId,
     },
   };
 }

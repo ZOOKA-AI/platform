@@ -1,9 +1,7 @@
-import {
-  resolvePlatformCredential,
-  resolveWorkspaceCredential,
-} from "../worker-credentials";
 import type { WorkerTool } from "../worker-types";
 import { redact } from "../worker-types";
+import { personalWorkerActor } from "../worker-actor";
+import { resolveWorkspaceCredential } from "../worker-credentials";
 
 /**
  * Read-only inspection of Vercel projects and their recent deployments.

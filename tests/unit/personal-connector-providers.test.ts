@@ -134,6 +134,8 @@ beforeAll(async () => {
     INSERT INTO "Organization" VALUES ('${org}'), ('${otherOrg}');
     INSERT INTO "User" VALUES ('${alice.userId}'), ('${bob.userId}');
     INSERT INTO "OrganizationMember" VALUES ('${org}','${alice.userId}'), ('${org}','${bob.userId}'), ('${otherOrg}','${alice.userId}');
+    CREATE FUNCTION public.app_tenant_subject() RETURNS text LANGUAGE sql STABLE AS $$
+      SELECT coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub', nullif(current_setting('request.jwt.claim.sub', true), '')) $$;
     CREATE FUNCTION public.app_is_org_member(org text) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
       SET search_path=public AS $$ SELECT EXISTS(SELECT 1 FROM "OrganizationMember" WHERE "organizationId"::text=org AND "userId"::text=current_setting('app.user_id',true)) $$;
     CREATE TABLE integration_connection (workspace_id uuid, provider text, encrypted_tokens text, connected_by text);
@@ -377,7 +379,7 @@ describe("personal providers with actual SQL and encrypted storage", () => {
       await updateOAuthTokensIfUnchanged({ ...update, userId: bob.userId })
     ).toBe(false);
     expect(await updateOAuthTokensIfUnchanged(update)).toBe(true);
-    expect(await deleteOAuthConnection(org, "github", bob.userId)).toBe(true);
+    expect(await deleteOAuthConnection(org, "github", bob.userId)).toBe(false);
     expect(await getOAuthAccessToken(org, "github", alice.userId)).toBe(
       "synthetic-new"
     );

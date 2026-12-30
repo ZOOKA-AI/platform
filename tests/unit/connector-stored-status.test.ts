@@ -1,5 +1,6 @@
 import { PgDialect } from "drizzle-orm/pg-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { connectorActorPhase } from "../support/connector-actor";
 
 const { execute } = vi.hoisted(() => ({ execute: vi.fn() }));
 vi.mock("@/lib/db/queries", () => ({
@@ -15,6 +16,10 @@ vi.mock("@/lib/integrations/oauth/store", () => ({
 vi.mock("@/lib/integrations/google-drive/server", () => ({
   getGoogleConnectionHealth: vi.fn(),
 }));
+vi.mock("@/lib/integrations/tiktok/store", () => ({
+  getTiktokConnectionView: async () => ({ connected: false }),
+  getTiktokAccess: async () => null,
+}));
 
 import { manualVercelNotice, panelState } from "@/lib/agent/connector-status";
 import {
@@ -26,13 +31,26 @@ import { getConnectorDetails } from "@/lib/integrations/connectors/detail";
 import { getLiveIntegrationStatus } from "@/lib/integrations/live-status";
 
 const status = () =>
-  getLiveIntegrationStatus("workspace-a", { googleConfigured: false });
+  getLiveIntegrationStatus("workspace-a", {
+    googleConfigured: false,
+    runDb: connectorActorPhase("workspace-a", "user-a"),
+  });
 function setStoredCredential(credential: string) {
   execute.mockResolvedValue([
     {
-      provider: "whatsapp",
+      provider_id: "whatsapp",
+      connection_id: "connection-a",
+      source: "token",
       status: "connected",
-      whatsapp_credential: credential,
+      account_id: null,
+      account_email: null,
+      display_name: null,
+      avatar_url: null,
+      scopes: [],
+      expires_at: null,
+      last_used_at: null,
+      last_error: null,
+      created_at: new Date(0),
       encrypted_tokens: credential,
     },
   ]);
@@ -49,8 +67,8 @@ describe("stored WhatsApp status", () => {
     const secret = "synthetic-key-without-the-required-number";
     const encrypted = encryptTokens({ accessToken: secret });
     setStoredCredential(encrypted);
-    const stored = await listWorkspaceIntegrations("workspace-a");
-    const detail = (await getConnectorDetails("workspace-a")).get("whatsapp");
+    const stored = await listWorkspaceIntegrations("workspace-a", "user-a");
+    const detail = (await getConnectorDetails("workspace-a", "user-a")).get("whatsapp");
     for (const item of [stored[0], detail]) {
       expect(item).toMatchObject({
         status: "error",
@@ -59,7 +77,7 @@ describe("stored WhatsApp status", () => {
       expect(JSON.stringify(item)).not.toContain(secret);
       expect(JSON.stringify(item)).not.toContain(encrypted);
     }
-    expect(await hasIntegrationAccessToken("workspace-a", "whatsapp")).toBe(
+    expect(await hasIntegrationAccessToken("workspace-a", "whatsapp", "user-a")).toBe(
       false
     );
     for (const result of [await status(), await status()]) {

@@ -242,7 +242,11 @@ describe("reads stay metadata-only and inside the calling workspace", () => {
     expect(urls).toEqual([
       "https://gmail.googleapis.com/gmail/v1/users/me/profile",
     ]);
-    expect(getGoogleDriveAccessToken).toHaveBeenCalledWith("org-A");
+    expect(getGoogleDriveAccessToken).toHaveBeenCalledWith(
+      "org-A",
+      expect.any(Function),
+      GOOGLE_GMAIL_SCOPE
+    );
   });
 
   it("listGoogleDriveFiles asks for 3 names by default, metadata fields only", async () => {

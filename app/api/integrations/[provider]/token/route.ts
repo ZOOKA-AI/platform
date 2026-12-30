@@ -21,6 +21,7 @@ import {
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { guardedFetch } from "@/lib/studio/outbound-guard";
+import { requireWorkspaceRole } from "@/lib/auth/workspace";
 
 /**
  * BYOK connect: the signed-in user pastes their own access token instead of
@@ -163,20 +164,12 @@ export async function POST(
         const readBack = await getIntegrationTokens(context.organizationId, provider, context.user.id);
         return readBack?.accessToken === validatedToken;
       });
-      const readBack = await getIntegrationTokens(
-        context.organizationId,
-        provider
-      );
-      encryptedRoundTrip = readBack?.accessToken === validatedToken;
     } catch (error) {
       // The provider can invalidate the submitted token when it rotates. Never
       // claim a durable connection, or expose storage errors, if retention fails.
       return NextResponse.json({ error: "storage_failed" }, { status: 500 });
     }
-    if (
-      (provider === "ryze" || provider === "namecheap") &&
-      !encryptedRoundTrip
-    ) {
+    if (!encryptedRoundTrip) {
       return NextResponse.json({ error: "storage_failed" }, { status: 500 });
     }
     return NextResponse.json({

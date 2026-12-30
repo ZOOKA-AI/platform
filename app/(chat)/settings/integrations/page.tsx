@@ -29,6 +29,9 @@ import {
 } from "@/lib/integrations/providers";
 import { connectorSettingsHref } from "@/lib/integrations/settings-link";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
+import { requireWorkspaceRole } from "@/lib/auth/workspace";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
+import { safeReturnPath } from "@/lib/integrations/settings-link";
 
 export const metadata: Metadata = {
   title: "Integrations",
@@ -58,6 +61,8 @@ export default async function IntegrationsPage({
 
   const [lang, params] = await Promise.all([getLang(), searchParams]);
   const isArabic = lang === "ar";
+  const returnTo = safeReturnPath(params.returnTo);
+  const chatId = returnTo?.startsWith("/chat/") ? returnTo.slice(6) : null;
   const {
     googleDrive,
     github,
@@ -78,14 +83,21 @@ export default async function IntegrationsPage({
   const focusedId = focusedProvider?.id;
   const advancedOpen = advanced === "1" || Boolean(focusedProvider);
   const googleDriveConfigured = isGoogleDriveConfigured();
+  const runDb = integrationDbPhases({
+    organizationId: context.organizationId,
+    userId: context.user.id,
+  });
   const [entitlements, loadedConnectorDetails, liveStatus] = await Promise.all([
-    getWorkspaceEntitlements(context.organizationId),
+    getWorkspaceEntitlements(context.organizationId, runDb),
     advancedOpen
-      ? getConnectorDetails(context.organizationId).catch(() => null)
+      ? runDb(() =>
+          getConnectorDetails(context.organizationId, context.user.id)
+        ).catch(() => null)
       : new Map<string, never>(),
     advancedOpen
       ? getLiveIntegrationStatus(context.organizationId, {
           googleConfigured: googleDriveConfigured,
+          runDb,
         }).catch(() => null)
       : null,
   ]);
@@ -404,6 +416,7 @@ export default async function IntegrationsPage({
         >
           <SmartConnectCenter
             canConnectIntegrations={entitlements.canConnectIntegrations}
+            chatId={chatId}
             lang={lang}
             pageTitle={isArabic ? "الموصلات" : "Connectors"}
           />

@@ -90,8 +90,12 @@ describe("listVercelProjects", () => {
           { status: 200 }
         )
     ) as unknown as typeof fetch;
-    const result = await listVercelProjectsFor("org-1", 5, fetchImpl);
-    expect(resolveWorkspaceCredential).toHaveBeenCalledWith("org-1", "vercel");
+    const result = await listVercelProjectsFor("org-1", 5, fetchImpl, runDb);
+    expect(resolveWorkspaceCredential).toHaveBeenCalledWith(
+      "org-1",
+      "vercel",
+      "user-a"
+    );
     expect(result).toMatchObject({
       ok: true,
       projects: [
@@ -163,7 +167,7 @@ describe("listVercelProjects", () => {
     const fetchImpl = vi.fn(
       async () => new Response("{}", { status: 403 })
     ) as unknown as typeof fetch;
-    expect(await listVercelProjectsFor("org-1", 5, fetchImpl)).toMatchObject({
+    expect(await listVercelProjectsFor("org-1", 5, fetchImpl, runDb)).toMatchObject({
       ok: false,
       code: "unauthorized",
       httpStatus: 403,

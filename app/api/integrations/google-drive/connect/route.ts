@@ -1,7 +1,5 @@
 import { NextResponse } from "next/server";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
-import { assertCanConnect } from "@/lib/billing/assert-entitlement";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import {
   createGoogleDriveCodeChallenge,
   createGoogleDriveCodeVerifier,
@@ -10,18 +8,19 @@ import {
   GOOGLE_DRIVE_STATE_COOKIE,
   GOOGLE_OAUTH_STATE_TTL_SECONDS,
   GOOGLE_DRIVE_VERIFIER_COOKIE,
-  GOOGLE_OAUTH_STATE_TTL_SECONDS,
 } from "@/lib/integrations/google-drive/oauth-state";
 import { getGoogleDriveOAuthConfig } from "@/lib/integrations/google-drive/server";
 import {
   GOOGLE_CONSENT_SCOPES,
   requestedGoogleConsent,
 } from "@/lib/integrations/google-drive/token-response";
-import { rememberReturnTo } from "@/lib/integrations/oauth/return-to";
+import { assertCanConnect } from "@/lib/billing/assert-entitlement";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
+import { rememberReturnTo } from "@/lib/integrations/oauth/return-to";
 
-async function GETImpl(request: Request) {
-  const context = await requireWorkspaceRole("admin");
+export async function GET(request: Request) {
+  const context = await requireWorkspaceRole("member");
   if (!context || context.user.type !== "regular") {
     return NextResponse.json(
       { error: "Sign in to connect your own account." },
@@ -58,12 +57,8 @@ async function GETImpl(request: Request) {
   }
 
   const profile = requestedGoogleConsent(new URL(request.url).searchParams);
-  if (!profile) {
-    return NextResponse.json(
-      { error: "Unsupported Google permission selection." },
-      { status: 400 }
-    );
-  }
+  if (!profile) return NextResponse.json({ error: "Unsupported Google permission selection." }, { status: 400 });
+
   const { nonce, cookie } = await createGoogleDriveOAuthState(
     context.organizationId,
     context.user.id,

@@ -1,7 +1,6 @@
+import { reportReadOnlyWrite } from "@/lib/db/write-incident";
 import { NextResponse } from "next/server";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
-import { reportReadOnlyWrite } from "@/lib/db/write-incident";
-import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import {
   GOOGLE_DRIVE_COOKIE_PATH,
   GOOGLE_DRIVE_STATE_COOKIE,
@@ -12,10 +11,7 @@ import {
   getGoogleDriveOAuthConfig,
   saveGoogleDriveTokens,
 } from "@/lib/integrations/google-drive/server";
-import {
-  GOOGLE_CONSENT_SCOPES,
-  parseGoogleDriveTokens,
-} from "@/lib/integrations/google-drive/token-response";
+import { GOOGLE_CONSENT_SCOPES, googleProvidersForScopes, parseGoogleDriveTokens } from "@/lib/integrations/google-drive/token-response";
 import { applyReturnTo } from "@/lib/integrations/oauth/return-to";
 import { integrationDbPhases } from "@/lib/integrations/db-phase";
 
@@ -44,13 +40,8 @@ function finish(result: string, stage?: string) {
 
 export async function GET(request: Request) {
   // Back to the chat that asked for this connection, when one did.
-  const done = (result: string, stage?: string) =>
-    applyReturnTo(
-      finish(result, stage),
-      request,
-      "google_drive",
-      result === "connected"
-    );
+  const done = (result: string, stage?: string, provider = "google_drive") =>
+    applyReturnTo(finish(result, stage), request, provider, result === "connected");
   const requestUrl = new URL(request.url);
   const context = await requireWorkspaceRole("member");
   const config = getGoogleDriveOAuthConfig();
@@ -130,26 +121,12 @@ export async function GET(request: Request) {
       return done("error", `token_${response.status}`);
     }
     const value = await response.json();
-    const tokens = parseGoogleDriveTokens(
-      value,
-      undefined,
-      GOOGLE_CONSENT_SCOPES[stateBinding.profile]
-    );
+    const tokens = parseGoogleDriveTokens(value, undefined, GOOGLE_CONSENT_SCOPES[stateBinding.profile]);
     try {
-      // The exchange must finish before a tenant transaction starts. Use the
-      // authenticated workspace already checked against the signed state.
-      const runDb = integrationDbPhases({
-        organizationId: context.organizationId,
-        userId: context.user.id,
-      });
-      await runDb(() => saveGoogleDriveTokens(context.organizationId, tokens));
+      await runDb(() => saveGoogleDriveTokens(context.organizationId, tokens, context.user.id));
     } catch (error) {
-      if (await reportReadOnlyWrite(error, "google_drive")) {
-        return done("retry");
-      }
-      console.error("Google Drive token storage failed", {
-        reason: error instanceof Error ? error.name : "unknown",
-      });
+      if (await reportReadOnlyWrite(error, "google_drive")) return done("retry");
+      console.error("Google Drive token storage failed");
       return done("error", "save");
     }
     const granted = googleProvidersForScopes(tokens.scope);

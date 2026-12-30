@@ -1,8 +1,9 @@
-import { and, asc, count, eq, not, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNotNull, isNull, not, or, sql } from "drizzle-orm";
 
 import { isEmergencyStopped } from "@/lib/agents/emergency";
 import type { db as sharedDb } from "@/lib/db/queries";
 import { agentApproval, agentTask } from "@/lib/db/schema";
+import { WORKSPACE_ONLY_TASKS } from "@/lib/agents/task-visibility";
 import { commanderActiveDb } from "@/lib/db/tenant-context";
 
 /**
@@ -27,6 +28,7 @@ export interface RunnableCandidate {
   title: string | null;
   instruction: string | null;
   ownerAgentId: string | null;
+  actorUserId: string | null;
 }
 
 export interface WorkspaceQueue {
@@ -66,7 +68,8 @@ const latestApprovalPending = sql<boolean>`coalesce((
 
 export async function workspaceQueue(
   organizationId: string,
-  limit: number
+  limit: number,
+  viewerUserId?: string | null
 ): Promise<WorkspaceQueue> {
   const db = tenantDb();
   if (await isEmergencyStopped(organizationId)) {
@@ -83,13 +86,26 @@ export async function workspaceQueue(
             title: agentTask.title,
             instruction: agentTask.instruction,
             ownerAgentId: agentTask.ownerAgentId,
+            actorUserId: agentTask.actorUserId,
           })
           .from(agentTask)
           .where(
             and(
               eq(agentTask.organizationId, organizationId),
               eq(agentTask.status, "pending"),
-              not(latestApprovalPending)
+              not(latestApprovalPending),
+              or(
+                isNotNull(agentTask.actorUserId),
+                inArray(sql<string>`${agentTask.payload}->>'tool'`, WORKSPACE_ONLY_TASKS)
+              ),
+              viewerUserId === undefined
+                ? undefined
+                : viewerUserId === null
+                  ? isNull(agentTask.actorUserId)
+                  : or(
+                      eq(agentTask.actorUserId, viewerUserId),
+                      isNull(agentTask.actorUserId)
+                    )
             )
           )
           .orderBy(asc(agentTask.createdAt), asc(agentTask.id))

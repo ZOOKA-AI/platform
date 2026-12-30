@@ -1,5 +1,10 @@
 import { describe, expect, test, vi } from "vitest";
+import { connectorActorPhase } from "../support/connector-actor";
 import { requireTestMethod } from "./require-test-fixture";
+
+const ORG = "11111111-1111-4111-8111-111111111111";
+const OTHER_ORG = "22222222-2222-4222-8222-222222222222";
+const USER = "aaaaaaaa-1111-4111-8111-111111111111";
 
 const state = vi.hoisted(() => ({
   created: [] as Record<string, unknown>[],
@@ -40,10 +45,11 @@ vi.mock("@/lib/agents/emergency", () => ({
 vi.mock("@/lib/agents/worker-credentials", () => ({
   resolveNamedWorkspaceCredential: async (
     organizationId: string,
-    name: string
+    name: string,
+    userId: string
   ) =>
-    organizationId === "org-a" && name === "GITHUB_KEY"
-      ? { ok: true, token: state.credential, source: "workspace" }
+    organizationId === ORG && name === "GITHUB_KEY" && userId === USER
+      ? { ok: true, token: state.credential, source: "personal" }
       : {
           ok: false,
           error: "credential_missing",
@@ -90,7 +96,8 @@ describe("named GitHub probe task propagation", () => {
     };
     expect((await POST(request(body))).status).toBe(201);
     expect(state.created.at(-1)).toMatchObject({
-      organizationId: "org-a",
+      organizationId: ORG,
+      actorUserId: USER,
       payload,
     });
     expect(
@@ -106,9 +113,10 @@ describe("named GitHub probe task propagation", () => {
     ).toBe(400);
 
     const chat = createCommanderTools({
-      organizationId: "org-a",
-      userId: "user-1",
+      organizationId: ORG,
+      userId: USER,
       canManage: true,
+      agentAccessAuthorized: true,
     });
     const result = await requireTestMethod(chat.createExecutionTask, "execute")(
       body,
@@ -119,7 +127,8 @@ describe("named GitHub probe task propagation", () => {
     );
     expect(result).toMatchObject({ ok: true, status: "pending" });
     expect(state.created.at(-1)).toMatchObject({
-      organizationId: "org-a",
+      organizationId: ORG,
+      actorUserId: USER,
       payload,
     });
   });
@@ -133,32 +142,31 @@ describe("named GitHub probe task propagation", () => {
       expect(init?.redirect).toBe("error");
       return Response.json({ description: state.credential });
     }) as unknown as typeof fetch;
+    const context = (organizationId: string, fetcher: typeof fetch) => ({
+      organizationId,
+      agentId: "agent",
+      actor: { organizationId, userId: USER },
+      runDb: connectorActorPhase(organizationId, USER),
+      payload: taskPayload,
+      signal: new AbortController().signal,
+      fetchImpl: fetcher,
+    });
     const run = (organizationId: string, fetcher: typeof fetch) =>
-      githubRepoProbe.run({
-        organizationId,
-        agentId: "agent",
-        payload: taskPayload,
-        signal: new AbortController().signal,
-        fetchImpl: fetcher,
-      });
-    const result = await run("org-a", fetchImpl);
+      githubRepoProbe.run(context(organizationId, fetcher));
+    const result = await run(ORG, fetchImpl);
     expect(result).toMatchObject({ ok: true, evidence: { accessible: true } });
     expect(JSON.stringify(result)).not.toContain(state.credential);
-    expect((await run("org-b", fetchImpl)).ok).toBe(false);
+    expect((await run(OTHER_ORG, fetchImpl)).ok).toBe(false);
     expect(
       JSON.stringify(
-        await run("org-a", async () => {
+        await run(ORG, async () => {
           throw new Error(state.credential);
         })
       )
     ).not.toContain(state.credential);
-    const inspection = await githubRepoInspect.run({
-      organizationId: "org-a",
-      agentId: "agent",
-      payload: taskPayload,
-      signal: new AbortController().signal,
-      fetchImpl,
-    });
+    const inspection = await githubRepoInspect.run(
+      context(ORG, fetchImpl)
+    );
     expect(inspection).toMatchObject({
       ok: false,
       error: "named_secret_not_supported",

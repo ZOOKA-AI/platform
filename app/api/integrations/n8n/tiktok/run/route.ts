@@ -29,6 +29,8 @@ import {
   tiktokChunkRanges,
 } from "@/lib/integrations/tiktok/validate";
 import { verifySharedSecret } from "@/lib/webhooks/security";
+import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 
 /**
  * The drain endpoint the n8n scheduler calls.

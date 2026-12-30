@@ -51,6 +51,7 @@ import {
   type TenantTx,
   withTenantScope,
 } from "@/lib/db/tenant";
+import { applyTaskActorFixture } from "../helpers/task-actor-schema";
 
 let pg: PGlite;
 let db: ReturnType<typeof drizzle>;
@@ -404,6 +405,7 @@ describe("10-12. Commander behaviour with RLS actually applied", () => {
         title: "a",
         instruction: "x",
         createdBy: "o",
+        payload: { tool: "workspace_readiness_inspect" },
       })
     );
     const approval = await asTenant(ORG_A, () =>
@@ -455,6 +457,7 @@ describe("10-12. Commander behaviour with RLS actually applied", () => {
         title: "a",
         instruction: "x",
         createdBy: "o",
+        payload: { tool: "workspace_readiness_inspect" },
       })
     );
     await asTenant(ORG_A, () => claimTask(agent(ORG_A), task.id));
@@ -499,6 +502,7 @@ describe("10-12. Commander behaviour with RLS actually applied", () => {
         title: "a",
         instruction: "x",
         createdBy: "o",
+        payload: { tool: "workspace_readiness_inspect" },
       })
     );
     const approval = await asTenant(ORG_A, () =>

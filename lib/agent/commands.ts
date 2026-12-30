@@ -41,6 +41,7 @@ import {
 } from "@/lib/media/gateway-image";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { paidGenerationEnabled } from "@/lib/studio/paid-switch";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 
 /**
  * Command layer for the workspace agent.

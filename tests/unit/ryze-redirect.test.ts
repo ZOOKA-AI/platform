@@ -4,11 +4,19 @@ import { listGoogleAdsCustomers } from "@/lib/integrations/ryze/api";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/integrations/db-phase", () => ({
   inCurrentIntegrationScope: (work: () => Promise<unknown>) => work(),
+  integrationActor: (_runDb: unknown, organizationId: string) => ({
+    organizationId,
+    userId: "fixture-user",
+  }),
 }));
 vi.mock("@/lib/integrations/catalog", () => ({
-  getIntegrationTokens: async () => ({ accessToken: "fixture-refresh" }),
+  getIntegrationTokenBundle: async () => ({
+    tokens: { accessToken: "fixture-refresh", tokenType: "bearer" },
+    connectionId: "c1",
+    encryptedTokens: "v1.fixture",
+  }),
   markConnectionError: vi.fn(),
-  saveIntegrationConnection: vi.fn(),
+  updateIntegrationTokensIfUnchanged: async () => true,
 }));
 
 afterEach(() => {

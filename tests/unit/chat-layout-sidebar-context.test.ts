@@ -1,10 +1,8 @@
 import { createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ExpectStatic } from "vitest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ChatLayout from "@/app/(chat)/layout";
 import { useSidebar } from "@/components/ui/sidebar";
-import { requireTestMethod } from "./require-test-fixture";
 
 type SidebarReader = (props: { children: ReactNode }) => Promise<ReactNode>;
 
@@ -87,13 +85,11 @@ function SidebarConsumer() {
   });
 }
 
-async function renderLayoutChild(expect: ExpectStatic, children: ReactNode) {
+async function renderLayoutChild(children: ReactNode) {
   expect(isValidElement(ChatLayout({ children }))).toBe(true);
   expect(mocks.reader).toBeTypeOf("function");
   // Do not wrap the child in a provider here: the production layout must supply it.
-  return renderToStaticMarkup(
-    await requireTestMethod(mocks, "reader")({ children })
-  );
+  return renderToStaticMarkup(await mocks.reader!({ children }));
 }
 
 function workspace() {
@@ -154,10 +150,7 @@ describe("chat layout sidebar context", () => {
   });
 
   it("keeps a sidebar consumer renderable when workspace context is absent", async () => {
-    const html = await renderLayoutChild(
-      expect,
-      createElement(SidebarConsumer)
-    );
+    const html = await renderLayoutChild(createElement(SidebarConsumer));
 
     expect(html).toContain('data-testid="page-sidebar-state"');
     expect(html).toContain('data-state="expanded"');
@@ -171,7 +164,6 @@ describe("chat layout sidebar context", () => {
 
   it("preserves public page geometry without displaying authenticated navigation", async () => {
     const html = await renderLayoutChild(
-      expect,
       createElement("main", { id: "public-page" }, "Public landing page")
     );
     const wrapperClasses =
@@ -197,10 +189,7 @@ describe("chat layout sidebar context", () => {
           : undefined
       );
 
-      const html = await renderLayoutChild(
-        expect,
-        createElement(SidebarConsumer)
-      );
+      const html = await renderLayoutChild(createElement(SidebarConsumer));
 
       expect(html).toContain(`data-testid="app-sidebar" data-state="${state}"`);
       expect(html).toContain(

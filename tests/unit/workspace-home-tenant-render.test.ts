@@ -94,6 +94,11 @@ vi.mock("next/link", () => ({ default: "a" }));
 vi.mock("@/components/workspace-launcher", () => ({
   WorkspaceLauncher: "workspace-launcher",
 }));
+// WorkspaceStart is a client component that uses React hooks; this test exercises
+// server-side deferred tenant reads, not the composer widget.
+vi.mock("@/components/workspace-start", () => ({
+  WorkspaceStart: "workspace-start",
+}));
 
 const requests = new AsyncLocalStorage<Workspace | null>();
 

@@ -13,6 +13,9 @@ import {
   TIKTOK_STATE_COOKIE_PATH,
 } from "@/lib/integrations/tiktok/state";
 import { saveTiktokConnection } from "@/lib/integrations/tiktok/store";
+import { applyReturnTo } from "@/lib/integrations/oauth/return-to";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
+import { requireWorkspaceRole } from "@/lib/auth/workspace";
 
 const PAGE = "/workspace/integrations/tiktok";
 
