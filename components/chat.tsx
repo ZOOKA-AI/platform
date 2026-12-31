@@ -5,9 +5,14 @@ import { captureException } from "@sentry/nextjs";
 import { DefaultChatTransport } from "ai";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import useSWR, { useSWRConfig } from "swr";
-import { unstable_serialize } from "swr/infinite";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import useSWR from "swr";
 import { useBilling } from "@/components/billing-provider";
 import { ChatHeader } from "@/components/chat-header";
 import { GuestPaywallDialog } from "@/components/guest-paywall-dialog";
@@ -24,7 +29,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useArtifactSelector } from "@/hooks/use-artifact";
 import { useAutoResume } from "@/hooks/use-auto-resume";
-import { useChatVisibility } from "@/hooks/use-chat-visibility";
+import { useActiveChatVisibility } from "@/hooks/use-chat-visibility";
 import { useGuestQuota } from "@/hooks/use-guest-quota";
 import { speakText, useVoiceMode } from "@/hooks/use-voice-mode";
 import {
@@ -35,6 +40,7 @@ import {
   checkReturningConnection,
   clearConnectorDraft,
   rememberLastUserMessage,
+  supersedePendingTask,
 } from "@/lib/agent/pending-task";
 import { localizeAgentModeErrorCause } from "@/lib/ai/agent-mode-errors";
 import { refreshAgentQuotaIfNeeded } from "@/lib/ai/agent-quota-refresh";
@@ -69,7 +75,6 @@ import { Artifact } from "./artifact";
 import { useDataStream } from "./data-stream-provider";
 import { Messages } from "./messages";
 import { MultimodalInput } from "./multimodal-input";
-import { getChatHistoryPaginationKey } from "./sidebar-history";
 import { toast } from "./toast";
 import type { VisibilityType } from "./visibility-selector";
 
@@ -97,12 +102,16 @@ export function Chat({
     sessionUserIdRef.current = sessionUserId;
   }, [sessionUserId]);
 
-  const { visibilityType } = useChatVisibility({
+  const { visibilityType, refreshChatHistory } = useActiveChatVisibility({
     chatId: id,
     initialVisibilityType,
+    saved: autoResume,
   });
-
-  const { mutate } = useSWRConfig();
+  // The SDK retains its first transport across renders of the same chat.
+  const visibilityRef = useRef(visibilityType);
+  useLayoutEffect(() => {
+    visibilityRef.current = visibilityType;
+  }, [visibilityType]);
 
   // Handle browser back/forward navigation
   useEffect(() => {
@@ -219,7 +228,7 @@ export function Chat({
     status,
     stop: stopRequest,
     clearError,
-    regenerate,
+    regenerate: rawRegenerate,
     resumeStream,
     addToolApprovalResponse: submitDecision,
   } = useChat<ChatMessage>({
@@ -314,8 +323,9 @@ export function Chat({
             ...(isGuest && !isToolApprovalContinuation
               ? { history: request.messages.slice(0, -1) }
               : {}),
+            routePath: "/",
             selectedChatModel: currentModelIdRef.current,
-            selectedVisibilityType: visibilityType,
+            selectedVisibilityType: visibilityRef.current,
             agentMode: agentModeRef.current,
             ...request.body,
           },
@@ -408,7 +418,7 @@ export function Chat({
         }
         return;
       }
-      mutate(unstable_serialize(getChatHistoryPaginationKey));
+      refreshChatHistory().catch(() => undefined);
     },
     onError: (error) => {
       noRecovery.current =
@@ -469,6 +479,14 @@ export function Chat({
     },
   });
 
+  const regenerate = useCallback<typeof rawRegenerate>(
+    (...args) => {
+      supersedePendingTask(id);
+      return rawRegenerate(...args);
+    },
+    [id, rawRegenerate]
+  );
+
   // Both composers can receive a tap before React renders the submitted
   // state. Claim the retry synchronously and never interrupt read-only recovery.
   const retryResponse = useCallback(() => {
@@ -491,6 +509,8 @@ export function Chat({
 
   const sendMessage = useCallback<typeof rawSendMessage>(
     async (...args) => {
+      // Invalidate an outstanding OAuth probe synchronously, before any save can yield.
+      supersedePendingTask(id);
       // The denial endpoint can only update the last assistant message.
       // Keep that turn current until all outstanding writes have settled.
       while (pendingDenials.current.size) {
@@ -512,7 +532,7 @@ export function Chat({
         agentRunPendingRef.current = true;
       }
       const sent = args[0] as
-        | { parts?: Array<{ type: string; text?: string }> }
+        | { id?: string; parts?: Array<{ type: string; text?: string }> }
         | undefined;
       const sentText = (sent?.parts ?? [])
         .filter((part) => part.type === "text")
@@ -520,8 +540,8 @@ export function Chat({
         .join("\n");
       if (hasCodeScope(new Headers(args[1]?.headers))) {
         clearConnectorDraft(id);
-      } else if (sentText) {
-        rememberLastUserMessage(id, sentText);
+      } else {
+        rememberLastUserMessage(id, sentText, sent?.id);
       }
       decisions.current.clear();
       return rawSendMessage(...args);
@@ -681,7 +701,7 @@ export function Chat({
       );
       clearError();
       setResponseStopped(false);
-      mutate(unstable_serialize(getChatHistoryPaginationKey));
+      refreshChatHistory().catch(() => undefined);
       toast({
         type: "success",
         description:
@@ -724,33 +744,35 @@ export function Chat({
       });
       return;
     }
-    checkReturningConnection(id, connected as string).then(
-      ({ verified, provider, task, state, httpStatus }) => {
-        if (verified) {
-          toast({
-            type: "success",
-            description:
-              lang === "ar"
-                ? `تم التحقق من ${provider} بقراءة حية.${task ? " نستأنف طلبك." : ""}`
-                : `${provider} verified by a live read.${task ? " Resuming your request." : ""}`,
-          });
-          if (task) {
-            sendMessage({
-              role: "user",
-              parts: [{ type: "text", text: task.text }],
-            });
-          }
-          return;
-        }
+    checkReturningConnection(
+      id,
+      connected as string,
+      searchParams.get("googleProducts")
+    ).then(({ verified, provider, task, state, httpStatus }) => {
+      if (verified) {
         toast({
-          type: "error",
+          type: "success",
           description:
             lang === "ar"
-              ? `${provider}: ${state ?? "لم يُتحقق"} (HTTP ${httpStatus ?? "—"}). لم نستأنف الطلب.`
-              : `${provider}: ${state ?? "not verified"} (HTTP ${httpStatus ?? "—"}). The request was not resumed.`,
+              ? `تم التحقق من ${provider} بقراءة حية.${task ? " نستأنف طلبك." : ""}`
+              : `${provider} verified by a live read.${task ? " Resuming your request." : ""}`,
         });
+        if (task) {
+          sendMessage({
+            role: "user",
+            parts: [{ type: "text", text: task.text }],
+          });
+        }
+        return;
       }
-    );
+      toast({
+        type: "error",
+        description:
+          lang === "ar"
+            ? `${provider}: ${state ?? "لم يُتحقق"} (HTTP ${httpStatus ?? "—"}). لم نستأنف الطلب.`
+            : `${provider}: ${state ?? "not verified"} (HTTP ${httpStatus ?? "—"}). The request was not resumed.`,
+      });
+    });
   }, [searchParams, id, lang, sendMessage]);
 
   // The workspace home opens a draft for review. Do not auto-send it or an
@@ -878,7 +900,7 @@ export function Chat({
         <ChatHeader
           chatId={id}
           isReadonly={isReadonly}
-          selectedVisibilityType={initialVisibilityType}
+          selectedVisibilityType={visibilityType}
         />
 
         <Messages
@@ -912,6 +934,7 @@ export function Chat({
           chatId={id}
           input={input}
           isReadonly={isReadonly}
+          lang={lang}
           messages={messages}
           onAgentModeChange={changeAgentMode}
           onRetry={retryResponse}

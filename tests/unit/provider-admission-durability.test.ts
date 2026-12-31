@@ -11,6 +11,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { taskUsageFixture } from "../helpers/task-usage-fixture";
 
 // Real HTTP handlers, tenant transactions, admission SQL and terminal writes.
 // Only authenticated identity, entitlement lookup and external services are fixtures.
@@ -210,6 +211,7 @@ describe.skipIf(!ready)(
       GRANT USAGE ON SCHEMA public TO "${role}";
       GRANT EXECUTE ON FUNCTION fixture_authorized_org() TO "${role}";
       GRANT SELECT, INSERT, UPDATE, DELETE ON "MediaJob", "UsageEvent", "AgentMessage", "Base44AgentSession" TO "${role}";
+      ${taskUsageFixture(role)}
       CREATE FUNCTION reject_fixture_settlement() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
         IF NEW.prompt LIKE '%rollback-settlement%' THEN RAISE EXCEPTION 'synthetic settlement rollback'; END IF;
         RETURN NEW;

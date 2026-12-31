@@ -21,7 +21,9 @@ function sealed(field: string): string {
 
 function optional(field: string): string | null {
   const value = identity[field];
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
+  return typeof value === "string" && value.trim().length > 0
+    ? value.trim()
+    : null;
 }
 
 export const LEGAL_ENTITY_NAME: Record<"ar" | "en", string> = {

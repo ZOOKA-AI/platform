@@ -2,7 +2,7 @@ import "server-only";
 
 import type { NextResponse } from "next/server";
 
-import { safeReturnPath } from "@/lib/agent/connector-status";
+import { safeReturnPath } from "@/lib/integrations/settings-link";
 
 /**
  * Bring the user back to the chat after the provider's consent screen.
@@ -35,9 +35,12 @@ export function rememberReturnTo(
   const path = safeReturnPath(
     new URL(request.url).searchParams.get("returnTo")
   );
-  if (path) {
-    response.cookies.set(RETURN_TO_COOKIE, path, cookieOptions(600));
-  }
+  // Never inherit an old chat destination when a new flow starts from settings.
+  response.cookies.set(
+    RETURN_TO_COOKIE,
+    path ?? "",
+    cookieOptions(path ? 600 : 0)
+  );
   return response;
 }
 
@@ -45,9 +48,13 @@ function readCookie(request: Request): string | null {
   const header = request.headers.get("cookie") ?? "";
   for (const part of header.split(/;\s*/)) {
     if (part.startsWith(`${RETURN_TO_COOKIE}=`)) {
-      return safeReturnPath(
-        decodeURIComponent(part.slice(RETURN_TO_COOKIE.length + 1))
-      );
+      try {
+        return safeReturnPath(
+          decodeURIComponent(part.slice(RETURN_TO_COOKIE.length + 1))
+        );
+      } catch {
+        return null;
+      }
     }
   }
   return null;

@@ -1,6 +1,7 @@
 .root {
   container-name: chat-composer;
   container-type: inline-size;
+  --composer-draft-cap: 40dvh;
 }
 
 .templates {
@@ -121,6 +122,14 @@
   flex-shrink: 0;
 }
 
+/* Short viewports reserve space for the expanded voice row and submit controls.
+   The draft remains scrollable and every control is kept mounted. */
+@media (max-width: 400px) and (max-height: 640px) {
+  .root {
+    --composer-draft-cap: 24dvh;
+  }
+}
+
 /* Phones: the mode button keeps its icon and drops its words, so one row fits. */
 @container chat-composer (max-width: 28rem) {
   .agentLabel {
@@ -129,6 +138,10 @@
 
   .model {
     max-width: 8rem;
+  }
+
+  .extras > [data-testid="realtime-voice-control"] {
+    flex: 1 1 7rem;
   }
 }
 

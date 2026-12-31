@@ -16,6 +16,7 @@ import { resolveWebhookSecret } from "@/lib/saas/stripe-setup";
 
 const checkoutSchema = z.object({
   plan: z.enum(paidWorkspacePlans),
+  displayedOrganizationId: z.string().optional(),
 });
 
 async function POSTImpl(request: Request) {
@@ -59,6 +60,18 @@ async function POSTImpl(request: Request) {
   const parsed = checkoutSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid plan" }, { status: 400 });
+  }
+
+  const selectedWorkspace = (await cookies()).get("active-workspace")?.value;
+  if (
+    parsed.data.displayedOrganizationId !== context.organizationId ||
+    (selectedWorkspace !== undefined &&
+      selectedWorkspace !== context.organizationId)
+  ) {
+    return NextResponse.json(
+      { error: "workspace_selection_changed" },
+      { status: 409, headers: { "Cache-Control": "no-store" } }
+    );
   }
 
   const priceId = getStripePriceId(parsed.data.plan);

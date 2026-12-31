@@ -5,6 +5,7 @@ import {
   integrationDbPhases,
 } from "@/lib/integrations/db-phase";
 import { getGoogleDriveAccessToken } from "@/lib/integrations/google-drive/server";
+import { GOOGLE_DRIVE_SCOPE } from "@/lib/integrations/google-drive/token-response";
 
 const searchInputSchema = z.object({
   // Optional: without a name to search for, the most recently modified files are listed
@@ -81,7 +82,8 @@ export function createGoogleDriveTools(
     execute: async ({ query, limit }) => {
       const accessToken = await getGoogleDriveAccessToken(
         organizationId,
-        runDb
+        runDb,
+        GOOGLE_DRIVE_SCOPE
       );
       if (!accessToken) {
         return {
@@ -129,7 +131,8 @@ export function createGoogleDriveTools(
     execute: async ({ pageSize }) => {
       const accessToken = await getGoogleDriveAccessToken(
         organizationId,
-        runDb
+        runDb,
+        GOOGLE_DRIVE_SCOPE
       );
       if (!accessToken) {
         return {
@@ -177,7 +180,8 @@ export function createGoogleDriveTools(
     execute: async ({ fileId }) => {
       const accessToken = await getGoogleDriveAccessToken(
         organizationId,
-        runDb
+        runDb,
+        GOOGLE_DRIVE_SCOPE
       );
       if (!accessToken) {
         return {

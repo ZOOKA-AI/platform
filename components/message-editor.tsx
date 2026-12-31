@@ -10,12 +10,17 @@ import {
   useState,
 } from "react";
 import { deleteTrailingMessages } from "@/app/(chat)/actions";
+import {
+  rememberLastUserMessage,
+  supersedePendingTask,
+} from "@/lib/agent/pending-task";
 import type { ChatMessage } from "@/lib/types";
 import { getTextFromMessage } from "@/lib/utils";
 import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
 
 export interface MessageEditorProps {
+  chatId: string;
   message: ChatMessage;
   setMode: Dispatch<SetStateAction<"view" | "edit">>;
   setMessages: UseChatHelpers<ChatMessage>["setMessages"];
@@ -23,6 +28,7 @@ export interface MessageEditorProps {
 }
 
 export function MessageEditor({
+  chatId,
   message,
   setMode,
   setMessages,
@@ -79,6 +85,9 @@ export function MessageEditor({
           disabled={isSubmitting}
           onClick={async () => {
             setIsSubmitting(true);
+            // Record the user's new intent before the deletion request can race an OAuth probe.
+            supersedePendingTask(chatId);
+            rememberLastUserMessage(chatId, draftContent, message.id);
 
             await deleteTrailingMessages({
               id: message.id,

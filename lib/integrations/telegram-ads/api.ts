@@ -1,12 +1,13 @@
 import "server-only";
 
 import {
-  getIntegrationTokens,
+  getIntegrationTokenBundle,
   markConnectionError,
 } from "@/lib/integrations/catalog";
 import {
   type IntegrationDbPhase,
   inCurrentIntegrationScope,
+  integrationActor,
 } from "@/lib/integrations/db-phase";
 
 const BASE = "https://promoteapi.telegram.org";
@@ -23,12 +24,17 @@ async function telegramGet(
   params: Record<string, string> = {},
   runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ): Promise<TelegramResult> {
-  const tokens = await runDb(() =>
-    getIntegrationTokens(workspaceId, "telegram_ads")
+  const bundle = await runDb(() =>
+    getIntegrationTokenBundle(
+      workspaceId,
+      "telegram_ads",
+      integrationActor(runDb, workspaceId)?.userId ?? null
+    )
   );
+  const tokens = bundle?.tokens;
   const token =
     tokens && typeof tokens.accessToken === "string" ? tokens.accessToken : "";
-  if (!token) {
+  if (!bundle || !token) {
     return { ok: false, error: TELEGRAM_ADS_NOT_CONNECTED };
   }
   try {
@@ -50,7 +56,13 @@ async function telegramGet(
     if (!response.ok) {
       const message = `Telegram Ads returned ${response.status}`;
       await runDb(() =>
-        markConnectionError(workspaceId, "telegram_ads", message)
+        markConnectionError(
+          workspaceId,
+          "telegram_ads",
+          message,
+          integrationActor(runDb, workspaceId)?.userId ?? null,
+          bundle
+        )
       );
       return { ok: false, error: message };
     }

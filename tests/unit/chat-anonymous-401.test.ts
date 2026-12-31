@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
  * both mislabels the failure and describes the validation rules to a caller with
  * no session. The session check must come before the body is read.
  */
-const source = readFileSync("app/(chat)/api/chat/route.ts", "utf8");
+const source = readFileSync("app/api/chat/route.ts", "utf8");
 const handler = source.slice(source.indexOf("async function POSTImpl"));
 
 describe("/api/chat anonymous caller", () => {

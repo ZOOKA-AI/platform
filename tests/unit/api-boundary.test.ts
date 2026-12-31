@@ -237,8 +237,16 @@ test("every agent route authenticates the caller itself", () => {
     // because it is called by a worker that holds no session by design.
     const localKeyCheck =
       /function authorize\(/.test(source) && /status: 401/.test(source);
+    // The dispatch route authenticates the stored agent key before resolving its
+    // queue; per-task DB phases now live inside runTask. The runtime refusal is
+    // also exercised by worker-authorization.test.ts, not inferred from a name.
+    const authenticatedWorker =
+      file === join(root, "worker/route.ts") &&
+      /const agent = await authenticateAgent\(request\);\s*if \(!agent\) return reply\(\{ error: "unauthorized" \}, 401\);/.test(
+        source
+      );
     assert.ok(
-      resolvesCaller || wrapped || localKeyCheck,
+      resolvesCaller || wrapped || localKeyCheck || authenticatedWorker,
       `${file}: a handler must resolve the caller (resolveCaller, a tenant wrapper, or its own key check answering 401)`
     );
   }

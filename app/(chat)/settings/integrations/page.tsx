@@ -2,20 +2,22 @@ import { ArrowLeft, ExternalLink, Settings2 } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { ConnectorAccessNotice } from "@/components/connector-access-notice";
 import { ConnectorLogo } from "@/components/connector-logo";
 import { ConnectorProbeButton } from "@/components/connector-probe-button";
+import { ConnectorReturnToChat } from "@/components/connector-return-to-chat";
 import { GoogleDriveConnectionControl } from "@/components/google-drive-connection-control";
 import { GoogleWorkspaceConsentNotice } from "@/components/google-workspace-consent-notice";
 import { N8nConnectionControl } from "@/components/n8n-connection-control";
 import { OAuthConnectionControl } from "@/components/oauth-connection-control";
 import { SmartConnectCenter } from "@/components/smart-connect/smart-connect-center";
 import { TokenConnectionControl } from "@/components/token-connection-control";
-import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { withTenantPage } from "@/lib/db/request-tenant";
+import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
 import { getConnectorDetails } from "@/lib/integrations/connectors/detail";
 import { CONNECTOR_SPECS } from "@/lib/integrations/connectors/registry";
 import { CONNECTOR_TOKEN_PROVIDERS } from "@/lib/integrations/connectors/token-specs";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { getGoogleDriveCallbackFeedback } from "@/lib/integrations/google-drive/callback-feedback";
 import { isGoogleDriveConfigured } from "@/lib/integrations/google-drive/server";
 import { getLiveIntegrationStatus } from "@/lib/integrations/live-status";
@@ -25,14 +27,17 @@ import {
   type IntegrationProvider,
   PROVIDER_CATEGORIES,
 } from "@/lib/integrations/providers";
-import { connectorSettingsHref } from "@/lib/integrations/settings-link";
+import {
+  connectorSettingsHref,
+  safeReturnPath,
+} from "@/lib/integrations/settings-link";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 
 export const metadata: Metadata = {
   title: "Integrations",
 };
 
-async function IntegrationsPage({
+export default async function IntegrationsPage({
   searchParams,
 }: {
   searchParams: Promise<{
@@ -46,15 +51,23 @@ async function IntegrationsPage({
     slack?: string;
     notion?: string;
     advanced?: string;
+    returnTo?: string;
   }>;
 }) {
-  const context = await getWorkspaceContext();
-  if (!context) {
+  const context = await requireWorkspaceRole("member");
+  if (!context || context.user.type !== "regular") {
     redirect("/login");
   }
+  const displayedOrganizationId = context.organizationId;
+  const displayedWorkspaceKey = JSON.stringify([
+    context.user.id,
+    displayedOrganizationId,
+  ]);
 
   const [lang, params] = await Promise.all([getLang(), searchParams]);
   const isArabic = lang === "ar";
+  const returnTo = safeReturnPath(params.returnTo);
+  const chatId = returnTo?.startsWith("/chat/") ? returnTo.slice(6) : null;
   const {
     googleDrive,
     github,
@@ -75,14 +88,21 @@ async function IntegrationsPage({
   const focusedId = focusedProvider?.id;
   const advancedOpen = advanced === "1" || Boolean(focusedProvider);
   const googleDriveConfigured = isGoogleDriveConfigured();
+  const runDb = integrationDbPhases({
+    organizationId: context.organizationId,
+    userId: context.user.id,
+  });
   const [entitlements, loadedConnectorDetails, liveStatus] = await Promise.all([
-    getWorkspaceEntitlements(context.organizationId),
+    getWorkspaceEntitlements(context.organizationId, runDb),
     advancedOpen
-      ? getConnectorDetails(context.organizationId).catch(() => null)
+      ? runDb(() =>
+          getConnectorDetails(context.organizationId, context.user.id)
+        ).catch(() => null)
       : new Map<string, never>(),
     advancedOpen
       ? getLiveIntegrationStatus(context.organizationId, {
           googleConfigured: googleDriveConfigured,
+          runDb,
         }).catch(() => null)
       : null,
   ]);
@@ -114,8 +134,8 @@ async function IntegrationsPage({
         en: `The ${label} authorization step completed. Check the service card for the connection test result.`,
       },
       upgrade: {
-        ar: `ربط ${label} متاح في الباقات المدفوعة.`,
-        en: `Connecting ${label} requires a paid plan.`,
+        ar: `تعذّر بدء ربط ${label}. حدّث الصفحة وتحقق من صلاحياتك في مساحة العمل.`,
+        en: `Could not start the ${label} connection. Refresh the page and check your workspace permissions.`,
       },
       unavailable: {
         ar: `الربط بضغطة واحدة مع ${label} غير متاح.`,
@@ -163,9 +183,7 @@ async function IntegrationsPage({
     return accumulator;
   }, {});
 
-  const canManage =
-    context.user.type === "regular" &&
-    ["owner", "admin"].includes(context.role);
+  const canManage = true;
 
   // A shared grant has one control in the full list. A focused link can
   // manage that same grant without exposing unrelated provider settings.
@@ -259,6 +277,8 @@ async function IntegrationsPage({
         return (
           <OAuthConnectionControl
             canManage={canManage}
+            displayedOrganizationId={displayedOrganizationId}
+            key={displayedWorkspaceKey}
             label="GitHub"
             lang={lang}
             provider="github"
@@ -269,6 +289,8 @@ async function IntegrationsPage({
         return (
           <OAuthConnectionControl
             canManage={canManage}
+            displayedOrganizationId={displayedOrganizationId}
+            key={displayedWorkspaceKey}
             label="Vercel"
             lang={lang}
             provider="vercel"
@@ -286,6 +308,8 @@ async function IntegrationsPage({
             </p>
             <OAuthConnectionControl
               canManage={canManage}
+              displayedOrganizationId={displayedOrganizationId}
+              key={displayedWorkspaceKey}
               label={isArabic ? "ميتا وإنستغرام" : "Meta & Instagram"}
               lang={lang}
               provider="meta"
@@ -297,6 +321,8 @@ async function IntegrationsPage({
         return (
           <OAuthConnectionControl
             canManage={canManage}
+            displayedOrganizationId={displayedOrganizationId}
+            key={displayedWorkspaceKey}
             label="LinkedIn"
             lang={lang}
             provider="linkedin"
@@ -334,6 +360,21 @@ async function IntegrationsPage({
                 : "Advanced settings and setup guides"}
           </h1>
         </header>
+      )}
+
+      {focusedProvider && (
+        <ConnectorAccessNotice
+          lang={lang}
+          showUpgrade={!entitlements.isPaid && context.user.type === "regular"}
+        />
+      )}
+
+      {focusedId && returnTo && (
+        <ConnectorReturnToChat
+          lang={lang}
+          providerId={advanced === "ryze" ? "ryze" : focusedId}
+          returnTo={returnTo}
+        />
       )}
 
       {feedback && (
@@ -399,6 +440,7 @@ async function IntegrationsPage({
         >
           <SmartConnectCenter
             canConnectIntegrations={entitlements.canConnectIntegrations}
+            chatId={chatId}
             lang={lang}
             pageTitle={isArabic ? "الموصلات" : "Connectors"}
           />
@@ -700,6 +742,13 @@ async function IntegrationsPage({
                                 <OAuthConnectionControl
                                   allowToken={canManage}
                                   canManage={canManage}
+                                  displayedOrganizationId={
+                                    context.organizationId
+                                  }
+                                  key={JSON.stringify([
+                                    context.user.id,
+                                    context.organizationId,
+                                  ])}
                                   label="X"
                                   lang={lang}
                                   provider="x"
@@ -725,6 +774,13 @@ async function IntegrationsPage({
                                           entitlements.canConnectIntegrations
                                         }
                                         canManage={canManage}
+                                        displayedOrganizationId={
+                                          context.organizationId
+                                        }
+                                        key={JSON.stringify([
+                                          context.user.id,
+                                          context.organizationId,
+                                        ])}
                                         label={spec.label}
                                         lang={lang}
                                         provider={provider.id}
@@ -743,6 +799,13 @@ async function IntegrationsPage({
                                     entitlements.canConnectIntegrations
                                   }
                                   canManage={canManage}
+                                  displayedOrganizationId={
+                                    context.organizationId
+                                  }
+                                  key={JSON.stringify([
+                                    context.user.id,
+                                    context.organizationId,
+                                  ])}
                                   label="Instagram"
                                   lang={lang}
                                   provider="instagram"
@@ -759,6 +822,13 @@ async function IntegrationsPage({
                                     entitlements.canConnectIntegrations
                                   }
                                   canManage={canManage}
+                                  displayedOrganizationId={
+                                    context.organizationId
+                                  }
+                                  key={JSON.stringify([
+                                    context.user.id,
+                                    context.organizationId,
+                                  ])}
                                   label={
                                     isArabic ? "صفحة فيسبوك" : "Facebook page"
                                   }
@@ -777,6 +847,13 @@ async function IntegrationsPage({
                                     entitlements.canConnectIntegrations
                                   }
                                   canManage={canManage}
+                                  displayedOrganizationId={
+                                    context.organizationId
+                                  }
+                                  key={JSON.stringify([
+                                    context.user.id,
+                                    context.organizationId,
+                                  ])}
                                   label="Telegram Bot"
                                   lang={lang}
                                   provider="telegram_bot"
@@ -793,6 +870,13 @@ async function IntegrationsPage({
                                     entitlements.canConnectIntegrations
                                   }
                                   canManage={canManage}
+                                  displayedOrganizationId={
+                                    context.organizationId
+                                  }
+                                  key={JSON.stringify([
+                                    context.user.id,
+                                    context.organizationId,
+                                  ])}
                                   label="Stripe"
                                   lang={lang}
                                   provider="stripe"
@@ -809,6 +893,13 @@ async function IntegrationsPage({
                                     entitlements.canConnectIntegrations
                                   }
                                   canManage={canManage}
+                                  displayedOrganizationId={
+                                    context.organizationId
+                                  }
+                                  key={JSON.stringify([
+                                    context.user.id,
+                                    context.organizationId,
+                                  ])}
                                   label="Supabase"
                                   lang={lang}
                                   provider="supabase"
@@ -825,6 +916,13 @@ async function IntegrationsPage({
                                     entitlements.canConnectIntegrations
                                   }
                                   canManage={canManage}
+                                  displayedOrganizationId={
+                                    context.organizationId
+                                  }
+                                  key={JSON.stringify([
+                                    context.user.id,
+                                    context.organizationId,
+                                  ])}
                                   label="ImprovMX"
                                   lang={lang}
                                   provider="improvmx"
@@ -841,6 +939,13 @@ async function IntegrationsPage({
                                     entitlements.canConnectIntegrations
                                   }
                                   canManage={canManage}
+                                  displayedOrganizationId={
+                                    context.organizationId
+                                  }
+                                  key={JSON.stringify([
+                                    context.user.id,
+                                    context.organizationId,
+                                  ])}
                                   label="Google Ads"
                                   lang={lang}
                                   provider="ryze"
@@ -857,6 +962,13 @@ async function IntegrationsPage({
                                     entitlements.canConnectIntegrations
                                   }
                                   canManage={canManage}
+                                  displayedOrganizationId={
+                                    context.organizationId
+                                  }
+                                  key={JSON.stringify([
+                                    context.user.id,
+                                    context.organizationId,
+                                  ])}
                                   label="Telegram Ads"
                                   lang={lang}
                                   provider="telegram_ads"
@@ -873,6 +985,13 @@ async function IntegrationsPage({
                                     entitlements.canConnectIntegrations
                                   }
                                   canManage={canManage}
+                                  displayedOrganizationId={
+                                    context.organizationId
+                                  }
+                                  key={JSON.stringify([
+                                    context.user.id,
+                                    context.organizationId,
+                                  ])}
                                   label="Snapchat"
                                   lang={lang}
                                   provider="snapchat"
@@ -889,6 +1008,13 @@ async function IntegrationsPage({
                                     entitlements.canConnectIntegrations
                                   }
                                   canManage={canManage}
+                                  displayedOrganizationId={
+                                    context.organizationId
+                                  }
+                                  key={JSON.stringify([
+                                    context.user.id,
+                                    context.organizationId,
+                                  ])}
                                   label="LinkedIn"
                                   lang={lang}
                                   provider="linkedin"
@@ -941,7 +1067,3 @@ async function IntegrationsPage({
     </main>
   );
 }
-
-// The page reads this workspace's connections, so it renders inside the
-// caller's tenant transaction.
-export default withTenantPage(IntegrationsPage);

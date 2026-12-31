@@ -1,6 +1,18 @@
-import { and, asc, count, eq, not, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  not,
+  or,
+  sql,
+} from "drizzle-orm";
 
 import { isEmergencyStopped } from "@/lib/agents/emergency";
+import { WORKSPACE_ONLY_TASKS } from "@/lib/agents/task-visibility";
 import type { db as sharedDb } from "@/lib/db/queries";
 import { agentApproval, agentTask } from "@/lib/db/schema";
 import { commanderActiveDb } from "@/lib/db/tenant-context";
@@ -23,10 +35,12 @@ export interface RunnableCandidate {
   id: string;
   organizationId: string;
   createdAt: Date;
+  queueTime: string;
   payload: Record<string, unknown> | null;
   title: string | null;
   instruction: string | null;
   ownerAgentId: string | null;
+  actorUserId: string | null;
 }
 
 export interface WorkspaceQueue {
@@ -66,12 +80,23 @@ const latestApprovalPending = sql<boolean>`coalesce((
 
 export async function workspaceQueue(
   organizationId: string,
-  limit: number
+  limit: number,
+  viewerUserId?: string | null,
+  includeWorkspaceOnly = true
 ): Promise<WorkspaceQueue> {
   const db = tenantDb();
   if (await isEmergencyStopped(organizationId)) {
     return { organizationId, stopped: true, runnable: [], waitingApproval: 0 };
   }
+  const viewer =
+    viewerUserId === undefined
+      ? undefined
+      : viewerUserId === null
+        ? isNull(agentTask.actorUserId)
+        : or(
+            eq(agentTask.actorUserId, viewerUserId),
+            includeWorkspaceOnly ? isNull(agentTask.actorUserId) : undefined
+          );
   const runnable =
     limit > 0
       ? await db
@@ -79,17 +104,27 @@ export async function workspaceQueue(
             id: agentTask.id,
             organizationId: agentTask.organizationId,
             createdAt: agentTask.createdAt,
+            queueTime: sql<string>`to_char(${agentTask.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
             payload: agentTask.payload,
             title: agentTask.title,
             instruction: agentTask.instruction,
             ownerAgentId: agentTask.ownerAgentId,
+            actorUserId: agentTask.actorUserId,
           })
           .from(agentTask)
           .where(
             and(
               eq(agentTask.organizationId, organizationId),
               eq(agentTask.status, "pending"),
-              not(latestApprovalPending)
+              not(latestApprovalPending),
+              or(
+                isNotNull(agentTask.actorUserId),
+                inArray(
+                  sql<string>`${agentTask.payload}->>'tool'`,
+                  WORKSPACE_ONLY_TASKS
+                )
+              ),
+              viewer
             )
           )
           .orderBy(asc(agentTask.createdAt), asc(agentTask.id))
@@ -102,7 +137,8 @@ export async function workspaceQueue(
       and(
         eq(agentTask.organizationId, organizationId),
         eq(agentTask.status, "pending"),
-        latestApprovalPending
+        latestApprovalPending,
+        viewer
       )
     );
   return {

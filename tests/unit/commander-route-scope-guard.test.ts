@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { describe, test } from "vitest";
 
 /**
@@ -47,6 +47,16 @@ describe("every Commander route runs inside the tenant scope", () => {
       token: "SCHEDULER_TOKEN",
       delegate: /runScheduler/,
     },
+    // The worker enters short DB phases using the server-persisted task actor;
+    // wrapping provider I/O in the agent-key tenant transaction would defeat it.
+    "worker/route.ts": {
+      token: "authenticateAgent",
+      delegate: /runTask/,
+    },
+    "queue/run/route.ts": {
+      token: "resolveCaller",
+      delegate: /runScheduler/,
+    },
   };
 
   test("there are routes to check", () => {
@@ -57,9 +67,10 @@ describe("every Commander route runs inside the tenant scope", () => {
   });
 
   for (const file of files) {
-    const platformRoute = PLATFORM_ROUTES[file.replace("app/api/agents/", "")];
+    const route = relative(ROOT, file).split(sep).join("/");
+    const platformRoute = PLATFORM_ROUTES[route];
 
-    test(file.replace("app/api/agents/", ""), () => {
+    test(route, () => {
       const source = readFileSync(file, "utf8");
 
       if (file === join(ROOT, "worker/route.ts")) {
@@ -80,11 +91,15 @@ describe("every Commander route runs inside the tenant scope", () => {
         );
         assert.match(
           source,
-          /runTask\(agent, \{[^}]*step,\s*admission: \(\) => admitWorkspaceRun\(agent.organizationId\)/
+          /const actorStep = admittedStep\(\s*agent\.organizationId,\s*candidate\.actorUserId\s*\);/
         );
         assert.match(
           source,
-          /step\(\(\) =>\s+executionReport\(agent\.organizationId, taskId\)\s*\)/
+          /runTask\(agent, \{[^}]*step: actorStep,\s*admission: \(\) => admitWorkspaceRun\(agent.organizationId\)/
+        );
+        assert.match(
+          source,
+          /actorStep\(\(\) =>\s+executionReport\(agent\.organizationId, taskId\)\s*\)/
         );
         assert.deepEqual(
           source.match(

@@ -1,6 +1,6 @@
+import { personalWorkerActor } from "../worker-actor";
 import {
   resolveNamedWorkspaceCredential,
-  resolvePlatformCredential,
   resolveWorkspaceCredential,
 } from "../worker-credentials";
 import type { WorkerTool } from "../worker-types";
@@ -44,7 +44,16 @@ export const githubRepoInspect: WorkerTool = {
   maxAttempts: 3,
   description:
     "Reads a repository's metadata and the first lines of selected files. Never writes anything.",
-  async run({ organizationId, payload, signal, fetchImpl }) {
+  async run(context) {
+    const { organizationId, payload, signal, fetchImpl, runDb } = context;
+    const actor = personalWorkerActor(context);
+    if (!actor || !runDb) {
+      return {
+        ok: false,
+        error: "task_actor_required",
+        summary: "Recreate this task from your signed-in account.",
+      };
+    }
     const repo = String(payload.repo ?? "").toLowerCase();
     if (!/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/.test(repo)) {
       return {
@@ -72,23 +81,9 @@ export const githubRepoInspect: WorkerTool = {
       };
     }
 
-    // The workspace's own connection comes first. A shared platform token is only
-    // reachable when the deployment declares itself single-tenant, and a workspace
-    // whose stored credential is malformed is refused rather than quietly served
-    // by the platform's token.
-    const workspace = await resolveWorkspaceCredential(
-      organizationId,
-      "github"
+    const resolved = await runDb(() =>
+      resolveWorkspaceCredential(organizationId, "github", actor.userId)
     );
-    let resolved = workspace;
-    if (!workspace.ok && workspace.error === "not_connected") {
-      resolved = resolvePlatformCredential(
-        "github",
-        process.env.WORKER_GITHUB_TOKEN
-          ? "WORKER_GITHUB_TOKEN"
-          : "GITHUB_ACCESS_TOKEN"
-      );
-    }
     if (!resolved.ok) {
       return { ok: false, summary: resolved.detail, error: resolved.error };
     }
@@ -223,7 +218,16 @@ export const githubRepoProbe: WorkerTool = {
   maxAttempts: 3,
   description:
     "Checks whether a named workspace GitHub credential can access an allowlisted repository. Does not inspect files.",
-  async run({ organizationId, payload, signal, fetchImpl }) {
+  async run(context) {
+    const { organizationId, payload, signal, fetchImpl, runDb } = context;
+    const actor = personalWorkerActor(context);
+    if (!actor || !runDb) {
+      return {
+        ok: false,
+        error: "task_actor_required",
+        summary: "Recreate this task from your signed-in account.",
+      };
+    }
     const repo =
       payload.repo === undefined
         ? "zooka-ai/platform"
@@ -240,9 +244,12 @@ export const githubRepoProbe: WorkerTool = {
         error: "repo_not_authorized",
       };
     }
-    const credential = await resolveNamedWorkspaceCredential(
-      organizationId,
-      payload.secretName
+    const credential = await runDb(() =>
+      resolveNamedWorkspaceCredential(
+        organizationId,
+        payload.secretName,
+        actor.userId
+      )
     );
     if (!credential.ok) {
       return { ok: false, summary: credential.detail, error: credential.error };

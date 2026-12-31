@@ -1,19 +1,24 @@
 import "server-only";
 
 import { hasIntegrationAccessToken } from "@/lib/integrations/catalog";
+import { probeIntegration } from "@/lib/integrations/connectors/probe";
 import {
   type IntegrationDbPhase,
   inCurrentIntegrationScope,
+  integrationActor,
 } from "@/lib/integrations/db-phase";
 import { getFacebookPage } from "@/lib/integrations/facebook/graph";
+import { getGoogleAuthorizedProviders } from "@/lib/integrations/google-drive/server";
 import { listEmailDomains } from "@/lib/integrations/improvmx/api";
 import { getInstagramProfile } from "@/lib/integrations/instagram/graph";
 import { getLinkedInProfile } from "@/lib/integrations/linkedin/api";
+import { isN8nConnected } from "@/lib/integrations/n8n/store";
 import { INTEGRATION_PLAYBOOKS } from "@/lib/integrations/playbooks";
 import { listGoogleAdsCustomers } from "@/lib/integrations/ryze/api";
 import { getSnapchatOverview } from "@/lib/integrations/snapchat/api";
 import { getTelegramAdsAccount } from "@/lib/integrations/telegram-ads/api";
 import { getTelegramBot } from "@/lib/integrations/telegram-bot/api";
+import { getTiktokConnectionView } from "@/lib/integrations/tiktok/store";
 
 type VerifyResult = { ok: true; data: unknown } | { ok: false; error: string };
 
@@ -43,6 +48,16 @@ const VERIFIERS: Record<
   telegram_bot: (id, runDb) => getTelegramBot(id, runDb),
   improvmx: (id, runDb) => listEmailDomains(id, runDb),
   google_ads: (id, runDb) => listGoogleAdsCustomers(id, runDb),
+  tiktok: async (id, runDb) => {
+    const result = await probeIntegration({
+      workspaceId: id,
+      providerId: "tiktok",
+      runDb,
+    });
+    return result.ok
+      ? { ok: true, data: { account: result.account, ...result.detail } }
+      : { ok: false, error: result.error ?? "تعذّر التحقق من اتصال TikTok." };
+  },
 };
 
 function summarize(data: unknown) {
@@ -63,9 +78,28 @@ async function hasStoredCredential(
   providerId: string,
   runDb: IntegrationDbPhase
 ) {
+  const actor = integrationActor(runDb, workspaceId);
+  if (!actor) {
+    return false;
+  }
   try {
+    if (["google_drive", "gmail", "google_calendar"].includes(providerId)) {
+      return (await getGoogleAuthorizedProviders(workspaceId, runDb)).includes(
+        providerId
+      );
+    }
+    if (providerId === "n8n") {
+      return runDb(() => isN8nConnected(workspaceId, actor.userId));
+    }
+    if (
+      providerId === "tiktok" &&
+      (await runDb(() => getTiktokConnectionView(workspaceId, actor.userId)))
+        .connected
+    ) {
+      return true;
+    }
     return await runDb(() =>
-      hasIntegrationAccessToken(workspaceId, providerId)
+      hasIntegrationAccessToken(workspaceId, providerId, actor.userId)
     );
   } catch {
     return false;

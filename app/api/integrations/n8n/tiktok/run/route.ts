@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { runInTenantTransaction } from "@/lib/db/tenant-client";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 import {
   fetchPublishStatus,
   initInboxUpload,
@@ -28,6 +28,7 @@ import {
   planTiktokChunks,
   tiktokChunkRanges,
 } from "@/lib/integrations/tiktok/validate";
+import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { verifySharedSecret } from "@/lib/webhooks/security";
 
 /**
@@ -124,8 +125,27 @@ export async function POST(request: Request) {
   }
 
   const results: JobResult[] = [];
+  const blocked: Array<{ organizationId: string; code: "paid_plan_required" }> =
+    [];
   for (const organizationId of tenants) {
     try {
+      // Re-check at execution, not only enqueue: a later downgrade cannot turn
+      // an already queued job into a free external write. Stripe reconciliation
+      // happens after this tenant read transaction has committed.
+      const entitlements = await getWorkspaceEntitlements(
+        organizationId,
+        (work) => runInTenantPhase({ organizationId, userId: null }, work)
+      );
+      if (!entitlements.isPaid) {
+        if (requested) {
+          return NextResponse.json(
+            { error: "paid_plan_required" },
+            { status: 402 }
+          );
+        }
+        blocked.push({ organizationId, code: "paid_plan_required" });
+        continue;
+      }
       results.push(...(await drainTenant(organizationId, limit)));
     } catch {
       // The same refusal the tenant-discovery path gives. Without this, an explicit
@@ -139,6 +159,7 @@ export async function POST(request: Request) {
     tenants: tenants.length,
     claimed: results.length,
     results,
+    blocked,
     note: "An UPLOADED job is in the creator's TikTok inbox, not published. The creator finishes the post inside TikTok.",
   });
 }
@@ -152,12 +173,12 @@ async function drainTenant(
   limit: number
 ): Promise<JobResult[]> {
   const inTenant = <T>(work: () => Promise<T>) =>
-    runInTenantTransaction({ organizationId, userId: null }, work);
+    runInTenantPhase({ organizationId, userId: null }, work);
   const results: JobResult[] = [];
 
   const held = await inTenant(() => claimReconcileJobs(organizationId, limit));
   for (const job of held) {
-    const access = await getTiktokAccess(organizationId, job.userId);
+    const access = await getTiktokAccess(organizationId, job.userId, inTenant);
     if (!access) {
       await inTenant(() =>
         applyReconciliation({
@@ -300,7 +321,7 @@ async function drainTenant(
       };
     };
 
-    const access = await getTiktokAccess(organizationId, job.userId);
+    const access = await getTiktokAccess(organizationId, job.userId, inTenant);
     if (!access) {
       await inTenant(() =>
         recordEvent({

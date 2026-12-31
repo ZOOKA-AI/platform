@@ -89,7 +89,7 @@ const DESCRIPTIONS: Record<
   },
   github_repo_inspect: {
     summary:
-      "Reads a repository's branches, recent commits and open pull requests.",
+      "Reads an authorised repository's metadata and previews up to five requested files on its default branch.",
     writes: false,
   },
   github_repo_probe: {

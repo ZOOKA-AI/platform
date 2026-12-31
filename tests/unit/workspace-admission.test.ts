@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, test, vi } from "vitest";
+import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";
+import {
+  nativeTaskBilling,
+  nativeTaskUser,
+  seedNativePersonalToken,
+  seedNativeTaskActors,
+} from "../helpers/native-task-actors";
 
 /**
  * One atomic admission for every in-app start (independent review of #584, 13 Dec 2026).
@@ -18,16 +24,27 @@ const shared = vi.hoisted(() => ({ db: null as unknown }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
-vi.mock("@/lib/db/queries", () => ({
-  get db() {
-    if (!shared.db) {
-      throw new Error(
-        "shared connection used: the request escaped its tenant scope"
-      );
-    }
-    return shared.db;
-  },
-}));
+vi.mock("@/lib/db/queries", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/db/queries")>();
+  const { commanderActiveDb } = await import("@/lib/db/tenant-context");
+  return {
+    getWorkspaceBilling: async () => nativeTaskBilling(),
+    reserveWorkspaceUsage: actual.reserveWorkspaceUsage,
+    settleWorkspaceUsageReservation: actual.settleWorkspaceUsageReservation,
+    get db() {
+      const scoped = commanderActiveDb();
+      if (scoped) {
+        return scoped;
+      }
+      if (!shared.db) {
+        throw new Error(
+          "shared connection used: the request escaped its tenant scope"
+        );
+      }
+      return shared.db;
+    },
+  };
+});
 
 import { admittedStep, admitWorkspaceRun } from "@/lib/agents/admission";
 import { createTask, startExecution } from "@/lib/agents/command-center";
@@ -39,6 +56,7 @@ const ready = Boolean(ADMIN && RUNTIME);
 
 const ORG = "33333333-3333-4333-8333-333333333333";
 const AGENT = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const OWNER = nativeTaskUser(ORG);
 
 let admin: ReturnType<typeof postgres>;
 let sharedClient: ReturnType<typeof postgres> | null = null;
@@ -75,14 +93,18 @@ async function pending(
 ) {
   const ids: string[] = [];
   for (let i = 0; i < count; i += 1) {
-    const row = await withCommanderScope(ORG, () =>
-      createTask({
-        organizationId: ORG,
-        title: `admission ${i}`,
-        instruction: "inspect",
-        createdBy: "owner",
-        payload,
-      })
+    const row = await withCommanderScope(
+      ORG,
+      () =>
+        createTask({
+          organizationId: ORG,
+          title: `admission ${i}`,
+          instruction: "inspect",
+          createdBy: "owner",
+          actorUserId: OWNER,
+          payload,
+        }),
+      OWNER
     );
     ids.push(row.id);
   }
@@ -103,84 +125,85 @@ async function runningCount() {
   return row.n as number;
 }
 
-/** Three distinct tasks try to start at once; the first admitted holds its claim open for a moment. */
+/** Three tasks contend for admission while the first keeps its claim open. */
 async function raceThree(limit: number) {
   const ids = await pending(3);
-  const step = admittedStep(ORG);
+  const step = admittedStep(ORG, OWNER);
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
   const starts: boolean[] = [];
-  const attempts = ids.map((taskId) =>
-    step(async () => {
-      if (!(await admitWorkspaceRun(ORG, limit))) {
-        return false;
-      }
-      const started = await startExecution({
-        organizationId: ORG,
-        taskId,
-        agentId: AGENT,
-        tool: "workspace_readiness_inspect",
-        attempt: 1,
-        leaseDurationMs: 300_000,
-      });
-      starts.push(started.ok);
-      await gate;
-      return true;
-    })
+  const attempts = Promise.allSettled(
+    ids.map((taskId) =>
+      step(async () => {
+        if (!(await admitWorkspaceRun(ORG, limit))) {
+          return false;
+        }
+        const started = await startExecution({
+          organizationId: ORG,
+          taskId,
+          agentId: AGENT,
+          tool: "workspace_readiness_inspect",
+          attempt: 1,
+          leaseDurationMs: 300_000,
+        });
+        starts.push(started.ok);
+        await gate;
+        return true;
+      })
+    )
   );
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  const whileHeld = starts.length;
-  release();
-  const results = await Promise.all(attempts);
-  return { whileHeld, admitted: results.filter(Boolean).length, starts };
+  let waiting = 0;
+  let heldStarts: boolean[];
+  try {
+    const deadline = Date.now() + 15_000;
+    do {
+      const [row] = await admin<{ waiting: number }[]>`
+        with admission as (select hashtextextended(${`zooka:agent-admission:${ORG}`}, 0) as key)
+        select count(*)::int as waiting from pg_locks, admission
+        where locktype='advisory' and not granted and objsubid=1
+          and database=(select oid from pg_database where datname=current_database())
+          and classid::bigint=((key >> 32) & 4294967295)
+          and objid::bigint=(key & 4294967295)`;
+      waiting = row.waiting;
+      if (waiting === 2 && starts.length > 0) {
+        break;
+      }
+      await delay(25);
+    } while (Date.now() < deadline);
+    heldStarts = [...starts];
+  } finally {
+    release();
+    await attempts;
+  }
+  const results = (await attempts).map((result) => {
+    if (result.status === "rejected") {
+      throw result.reason;
+    }
+    return result.value;
+  });
+  return {
+    admitted: results.filter(Boolean).length,
+    starts,
+    waiting,
+    heldStarts,
+  };
 }
 
 describe.skipIf(!ready)("workspace admission", () => {
   beforeAll(async () => {
     process.env.DATABASE_URL_TENANT = RUNTIME as string;
+    process.env.DATABASE_URL_PLATFORM = ADMIN as string;
+    process.env.DATABASE_URL_SERVICE = ADMIN as string;
+    process.env.TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
     admin = postgres(ADMIN as string, { max: 2 });
     await admin.unsafe("select pg_advisory_lock(727272)");
-    for (const name of [
-      "0027_agent_command_center.sql",
-      "pending/0028_agent_tenant_scope.sql",
-      "pending/0030_agent_rls_policies.sql",
-      "pending/0031_tenant_runtime_role.sql",
-      "pending/0033_decision_audit_uniqueness.sql",
-      "pending/0038_schedule_and_agent_model.sql",
-      "pending/0039_launch_plan.sql",
-      "pending/0040_agent_tools_and_instructions.sql",
-      "pending/0041_workspace_projects.sql",
-      "pending/0034_agent_execution.sql",
-      "pending/0035_worker_lease_and_scheduler.sql",
-      "pending/0070_agent_permissions.sql",
-    ]) {
-      const body = readFileSync(
-        join(process.cwd(), "lib/db/migrations", name),
-        "utf8"
-      );
-      for (const part of body.split("--> statement-breakpoint")) {
-        const statement = part.trim();
-        if (!statement) {
-          continue;
-        }
-        try {
-          await admin.unsafe(statement);
-        } catch (error) {
-          if (
-            !/already exists|does not exist|skipping/i.test(
-              (error as Error).message
-            )
-          ) {
-            throw error;
-          }
-        }
-      }
-    }
+    await assertNativeFixtureIntegrity(admin);
     await admin`delete from "AgentExecution" where "organizationId" = ${ORG}`;
     await admin`delete from "AgentTask" where "organizationId" = ${ORG}`;
     await admin`delete from "AgentIdentity" where id = ${AGENT}`;
+    await seedNativeTaskActors(admin, [ORG]);
     await admin`insert into "AgentIdentity" (id, slug, "displayName", role, "keyHash", "organizationId", "allowedTools")
                 values (${AGENT}, 'admission-agent', 'Admission', 'worker', 'hc', ${ORG}, ${JSON.stringify(["workspace_readiness_inspect"])}::text::json)`;
   }, 120_000);
@@ -188,6 +211,7 @@ describe.skipIf(!ready)("workspace admission", () => {
   beforeEach(async () => {
     await admin`delete from "AgentExecution" where "organizationId" = ${ORG}`;
     await admin`delete from "AgentTask" where "organizationId" = ${ORG}`;
+    await seedNativePersonalToken(admin, ORG);
   });
 
   afterAll(async () => {
@@ -206,13 +230,10 @@ describe.skipIf(!ready)("workspace admission", () => {
     process.env.TENANT_RLS_ENABLED = "on";
     shared.db = null;
     await seedRunning(1);
-    const { whileHeld, admitted, starts } = await raceThree(2);
+    const { admitted, starts, waiting, heldStarts } = await raceThree(2);
+    assert.equal(waiting, 2, "both contenders wait on the admission lock");
+    assert.deepEqual(heldStarts, [true], "the first claim is open");
     assert.deepEqual(starts, [true]);
-    assert.equal(
-      whileHeld,
-      1,
-      "the others wait for the first claim to commit, they do not count around it"
-    );
     assert.equal(admitted, 1);
     assert.equal(await runningCount(), 2);
   });
@@ -222,9 +243,10 @@ describe.skipIf(!ready)("workspace admission", () => {
     configureSharedPool();
     try {
       await seedRunning(1);
-      const { whileHeld, admitted, starts } = await raceThree(2);
+      const { admitted, starts, waiting, heldStarts } = await raceThree(2);
+      assert.equal(waiting, 2, "both contenders wait on the admission lock");
+      assert.deepEqual(heldStarts, [true], "the first claim is open");
       assert.deepEqual(starts, [true]);
-      assert.equal(whileHeld, 1);
       assert.equal(admitted, 1);
       assert.equal(await runningCount(), 2);
     } finally {
@@ -240,7 +262,7 @@ describe.skipIf(!ready)("workspace admission", () => {
     await seedRunning(2);
     const [taskId] = await pending(1, { tool: "workspace_readiness_inspect" });
     const { runOwnedTask } = await import("@/lib/agents/run-owned-task");
-    const outcome = await runOwnedTask(ORG, taskId);
+    const outcome = await runOwnedTask(ORG, taskId, OWNER);
     assert.equal(
       (outcome as { error?: string }).error,
       "workspace_at_capacity"
@@ -259,8 +281,7 @@ describe.skipIf(!ready)("workspace admission", () => {
       );
       vi.stubEnv("TENANT_RLS_ENABLED", mode);
       vi.stubEnv("SCHEDULER_PER_ORG_LIMIT", "2");
-      vi.stubEnv("WORKER_ALLOW_SHARED_CREDENTIAL", "1");
-      vi.stubEnv("GITHUB_ACCESS_TOKEN", `ghp_${"a".repeat(36)}`);
+      vi.stubEnv("WORKER_ALLOW_SHARED_CREDENTIAL", "0");
       vi.stubEnv("WORKER_GITHUB_ALLOWED_REPOS", "zooka-ai/chatbot");
       const tool = "github_repo_inspect";
       const request = vi.fn(async (url: unknown) => githubResponse(url));
@@ -356,8 +377,7 @@ describe.skipIf(!ready)("workspace admission", () => {
       };
       vi.stubEnv("TENANT_RLS_ENABLED", mode);
       vi.stubEnv("SCHEDULER_PER_ORG_LIMIT", "2");
-      vi.stubEnv("WORKER_ALLOW_SHARED_CREDENTIAL", "1");
-      vi.stubEnv("GITHUB_ACCESS_TOKEN", `ghp_${"a".repeat(36)}`);
+      vi.stubEnv("WORKER_ALLOW_SHARED_CREDENTIAL", "0");
       vi.stubEnv("WORKER_GITHUB_ALLOWED_REPOS", "zooka-ai/chatbot");
       configureSharedPool();
       const visibleClaims: boolean[] = [];
@@ -418,7 +438,7 @@ describe.skipIf(!ready)("workspace admission", () => {
           );
         }
         const refusal = await post();
-        assert.equal(refusal.status, 409);
+        assert.equal(refusal.status, 409, JSON.stringify(refusal.body));
         assert.equal(refusal.body.execution, null);
         assert.equal(refusal.body.outcome.error, "workspace_at_capacity");
         assert.equal(refusal.body.outcome.taskId, first);

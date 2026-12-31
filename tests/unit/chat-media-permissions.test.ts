@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import config from "../../next.config";
 
-describe("live chat media permissions", () => {
-  it("enables the camera only on chat pages, without allowing cross-origin capture", async () => {
+describe("first-party camera permissions", () => {
+  it("enables the camera only on chat and the workspace QR scanner, without allowing cross-origin capture", async () => {
     const headers = (await config.headers?.()) ?? [];
     const rules = headers.flatMap(({ source, headers: values }) =>
       values
@@ -13,6 +13,7 @@ describe("live chat media permissions", () => {
       "/:path*",
       "/",
       "/chat/:id",
+      "/workspace/agents",
     ]);
     expect(rules[0].value).toContain("camera=()");
     for (const rule of rules.slice(1)) {

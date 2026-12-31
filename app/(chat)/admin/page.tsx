@@ -439,7 +439,7 @@ export default async function AdminOverviewPage() {
         <Suspense fallback={<OverviewSkeleton lang={lang} />}>
           <CommandCenterContent
             lang={lang}
-            loadCenter={() => getCommandCenter(admin.platformRole)}
+            loadCenter={() => getCommandCenter(admin.platformRole, admin)}
           />
         </Suspense>
       </SectionView>
@@ -456,7 +456,9 @@ export default async function AdminOverviewPage() {
         <Suspense fallback={<OverviewSkeleton lang={lang} />}>
           <WorkspaceContent
             lang={lang}
-            loadSection={() => getCommandOverview(admin.organizationId)}
+            loadSection={() =>
+              getCommandOverview(admin.organizationId, admin.userId)
+            }
           />
         </Suspense>
       </SectionView>

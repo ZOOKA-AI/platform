@@ -2,10 +2,13 @@
   "framework": "nextjs",
   "git": {
     "deploymentEnabled": {
+      "main": false,
       "codex/queue-integration-ci-only": false,
       "codex/settings-six-controls": false,
       "codex/zooka-cleanup-v5-ci-only": false,
-      "ZOOKA-AI-patch-4": false
+      "ZOOKA-AI-patch-4": false,
+      "fix/free-connectors-readonly-chat-20261208": false,
+      "codex/zooka-v6-ci-only-20261225": false
     }
   },
   "crons": [

@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  createGoogleDriveOAuthState,
+  verifyGoogleDriveOAuthState,
+} from "@/lib/integrations/google-drive/oauth-state";
 
 vi.mock("server-only", () => ({}));
 
@@ -72,10 +76,6 @@ vi.mock("@/lib/db/queries", () => ({
   },
 }));
 
-import {
-  createGoogleDriveOAuthState,
-  verifyGoogleDriveOAuthState,
-} from "@/lib/integrations/google-drive/oauth-state";
 import {
   createGrowthOAuthState,
   verifyGrowthOAuthState,
@@ -196,11 +196,18 @@ describe("oauth state", () => {
     ).toBeNull();
   });
 
-  test("never accepts state created for the other flow", async () => {
-    const drive = await createGoogleDriveOAuthState(ORG, USER, AUTH_SECRET);
-    expect(
-      await verifyGrowthOAuthState(drive.nonce, drive.cookie, AUTH_SECRET)
-    ).toBeNull();
+  test("never accepts Workspace consent in Growth, even for the combined profile", async () => {
+    for (const profile of ["gmail-read", "workspace"] as const) {
+      const { nonce, cookie } = await createGoogleDriveOAuthState(
+        ORG,
+        USER,
+        AUTH_SECRET,
+        profile
+      );
+      expect(
+        await verifyGrowthOAuthState(nonce, cookie, AUTH_SECRET)
+      ).toBeNull();
+    }
     const growth = await createGrowthOAuthState(ORG, USER, AUTH_SECRET);
     expect(
       await verifyGoogleDriveOAuthState(
@@ -208,6 +215,13 @@ describe("oauth state", () => {
         growth.cookie,
         AUTH_SECRET
       )
+    ).toBeNull();
+  });
+
+  test("never accepts state created for the other flow", async () => {
+    const drive = await createGoogleDriveOAuthState(ORG, USER, AUTH_SECRET);
+    expect(
+      await verifyGrowthOAuthState(drive.nonce, drive.cookie, AUTH_SECRET)
     ).toBeNull();
   });
 

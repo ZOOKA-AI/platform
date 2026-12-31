@@ -5,6 +5,7 @@ import {
   agentIdentityForTask,
   firstAgentIdentityWithTool,
   getTask,
+  getTaskDispatchMetadata,
   settleRefusedTask,
 } from "@/lib/agents/command-center";
 import { toolPayloadFor } from "@/lib/agents/tool-payload";
@@ -42,9 +43,22 @@ export async function runOwnedTask(
       payload: ReturnType<typeof toolPayloadFor>;
     };
   }
-  const step = admittedStep(organizationId, userId);
+  // Authenticated dispatch bootstrap: identity metadata only, never task evidence.
+  const metadata = await getTaskDispatchMetadata({ organizationId, taskId });
+  if (
+    !metadata ||
+    (userId && metadata.actorUserId && userId !== metadata.actorUserId)
+  ) {
+    return { ok: false, status: "rejected", taskId, error: "task_not_found" };
+  }
+  const actorUserId = metadata.actorUserId ?? userId;
+  const step = admittedStep(organizationId, actorUserId);
   const work = await step<Refusal | Admitted>(async () => {
-    const task = await getTask({ organizationId, taskId });
+    const task = await getTask({
+      organizationId,
+      taskId,
+      viewerUserId: actorUserId,
+    });
     if (!task) {
       return {
         ok: false as const,
@@ -82,7 +96,14 @@ export async function runOwnedTask(
     return {
       kind: "run" as const,
       agent,
-      toolInput: { taskId, tool, payload: toolPayloadFor(tool, payload) },
+      toolInput: {
+        taskId,
+        tool,
+        payload:
+          tool === "github_repo_probe"
+            ? payload
+            : toolPayloadFor(tool, payload),
+      },
     };
   });
 
@@ -114,15 +135,24 @@ export const FINAL_REFUSALS = new Set([
 export async function taskStatusAfterRun(
   organizationId: string,
   taskId: string,
-  ranNow: unknown
+  ranNow: unknown,
+  viewerUserId: string | null = null
 ): Promise<string | null> {
-  return admittedStep(organizationId)(async () => {
+  return admittedStep(
+    organizationId,
+    viewerUserId
+  )(async () => {
     const outcome = (ranNow ?? {}) as { ok?: unknown; error?: unknown };
     const reason = typeof outcome.error === "string" ? outcome.error : null;
     if (outcome.ok !== true && reason && FINAL_REFUSALS.has(reason)) {
-      return settleRefusedTask({ organizationId, taskId, reason });
+      return settleRefusedTask({
+        organizationId,
+        taskId,
+        reason,
+        viewerUserId,
+      });
     }
-    const task = await getTask({ organizationId, taskId });
+    const task = await getTask({ organizationId, taskId, viewerUserId });
     return task?.status ?? null;
   });
 }

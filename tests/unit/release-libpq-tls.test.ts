@@ -1,7 +1,9 @@
+import { execFile } from "node:child_process";
 import { X509Certificate } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { rootCertificates } from "node:tls";
+import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SUPABASE_ROOT_CA } from "@/lib/db/tls-options.mjs";
 import { withLibpqTls } from "@/scripts/release/libpq-tls.mjs";
@@ -14,6 +16,41 @@ const direct = `postgresql://fixture:synthetic-password@db.${project}.supabase.c
 
 afterEach(() => vi.unstubAllEnvs());
 
+async function expectPrivatePem(path: string) {
+  if (process.platform !== "win32") {
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
+    expect((await stat(dirname(path))).mode & 0o777).toBe(0o700);
+    return;
+  }
+  const { stdout } = await promisify(execFile)(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      `$ErrorActionPreference = 'Stop'
+     $path = $env:ZOOKA_TEST_TLS_PEM_PATH
+     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+     $directory = [IO.DirectoryInfo]::new([IO.Path]::GetDirectoryName($path)).GetAccessControl()
+     if (!$directory.AreAccessRulesProtected) { throw 'Directory inherited an ACL' }
+     foreach ($acl in @($directory, [IO.FileInfo]::new($path).GetAccessControl())) {
+       $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
+       if ($rules.Count -ne 1 -or $rules[0].IdentityReference.Value -ne $sid -or
+           $rules[0].AccessControlType -ne 'Allow') { throw 'Unexpected permission on CA bundle' }
+     }
+     Write-Output 'restricted'`,
+    ],
+    {
+      windowsHide: true,
+      env: { ...process.env, ZOOKA_TEST_TLS_PEM_PATH: path },
+    }
+  );
+  // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
+  expect(stdout.trim()).toBe("restricted");
+}
+
 describe("source pg_dump CA lifecycle", () => {
   it.each([pooled, direct, pooled.replace(":6543/", ":5432/")])(
     "provides a private, complete CA bundle only during the callback: %s",
@@ -24,8 +61,7 @@ describe("source pg_dump CA lifecycle", () => {
         expect(env).not.toBe(process.env);
         path = env?.PGSSLROOTCERT ?? "";
         expect(path).not.toBe(process.env.PGSSLROOTCERT);
-        expect((await stat(path)).mode & 0o777).toBe(0o600);
-        expect((await stat(dirname(path))).mode & 0o777).toBe(0o700);
+        await expectPrivatePem(path);
         const pem = await readFile(path, "utf8");
         expect(pem).toBe([...rootCertificates, SUPABASE_ROOT_CA].join("\n"));
         const certificates =

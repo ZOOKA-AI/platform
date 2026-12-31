@@ -24,7 +24,9 @@ const origin = "https://workspace.example.invalid";
 const redirect = `${origin}/api/integrations/google-drive/callback`;
 const key = Buffer.alloc(32, 7).toString("base64");
 const connection = {
+  providerId: "google_drive",
   connectionId: "old-connection",
+  source: "oauth" as const,
   encryptedTokens: encryptGoogleDriveTokens(
     JSON.stringify({
       accessToken: "synthetic-expired",
@@ -34,6 +36,8 @@ const connection = {
     }),
     key
   ),
+  scopes: [GOOGLE_DRIVE_SCOPE],
+  expiresAt: new Date(0),
 };
 const session = {
   organizationId: actor.organizationId,
@@ -42,7 +46,7 @@ const session = {
 
 vi.mock("@/lib/auth/workspace", () => ({
   requireWorkspaceRole: async (role: string) =>
-    role === "admin" ? session : null,
+    role === "admin" || role === "member" ? session : null,
   getWorkspaceContext: async () => session,
 }));
 vi.mock("@/lib/db/write-incident", () => ({
@@ -53,31 +57,40 @@ vi.mock("@/lib/db/tenant-client", () => ({
     runWithCommanderDb(context, work),
 }));
 
-// Check every query after the route returns, including failed status reads
-// whose exceptions would otherwise be caught and hidden by the route.
+// Check every personal-connection query after the route returns, including
+// failed status reads whose exceptions would otherwise be caught and hidden.
 const recordQuery = vi.fn((org: string) => ({
   org,
   scope: commanderActiveDb(),
 }));
 const events: string[] = [];
-const queries = vi.hoisted(() => ({
-  saveGoogleDriveConnection: vi.fn(),
-  getGoogleDriveConnection: vi.fn(),
-  updateGoogleDriveConnectionIfUnchanged: vi.fn(),
-  deleteGoogleDriveConnectionIfUnchanged: vi.fn(),
+const personal = vi.hoisted(() => ({
+  savePersonalIntegrationConnection: vi.fn(),
+  getPersonalIntegrationConnection: vi.fn(),
+  replacePersonalIntegrationTokens: vi.fn(),
+  revokePersonalIntegrationConnection: vi.fn(),
 }));
-vi.mock("@/lib/db/queries", () => queries);
+vi.mock("@/lib/integrations/personal-store", () => personal);
+vi.mock("@/lib/db/queries", () => ({
+  db: {},
+}));
 vi.mock("@/lib/integrations/catalog", () => ({
   listWorkspaceIntegrations: async (org: string) => {
     recordQuery(org);
     return [];
   },
+  getIntegrationTokenBundle: async () => null,
+  hasIntegrationAccessToken: async () => false,
 }));
 vi.mock("@/lib/integrations/n8n/store", () => ({
   isN8nConnected: async (org: string) => {
     recordQuery(org);
     return false;
   },
+}));
+vi.mock("@/lib/integrations/tiktok/store", () => ({
+  getTiktokConnectionView: async () => ({ connected: false }),
+  getTiktokAccess: async () => null,
 }));
 vi.mock("@/lib/integrations/oauth/store", () => ({
   getOAuthConnection: async (org: string) => {
@@ -87,30 +100,43 @@ vi.mock("@/lib/integrations/oauth/store", () => ({
 }));
 
 let returnedScope = GOOGLE_DRIVE_SCOPE;
+let storedConnection: typeof connection | null = connection;
 
 beforeEach(({ expect }) => {
   returnedScope = GOOGLE_DRIVE_SCOPE;
   vi.clearAllMocks();
-  queries.saveGoogleDriveConnection.mockImplementation(async (row) => {
-    recordQuery(row.organizationId);
-    events.push("save");
-  });
-  queries.getGoogleDriveConnection.mockImplementation(async (org: string) => {
-    recordQuery(org);
-    events.push("read");
-    return connection;
-  });
-  queries.updateGoogleDriveConnectionIfUnchanged.mockImplementation(
-    async (row) => {
-      recordQuery(row.organizationId);
+  storedConnection = connection;
+  personal.savePersonalIntegrationConnection.mockImplementation(
+    async (input) => {
+      recordQuery(input.actor.organizationId);
+      events.push("save");
+    }
+  );
+  personal.getPersonalIntegrationConnection.mockImplementation(
+    async (connector) => {
+      recordQuery(connector.organizationId);
+      events.push("read");
+      return storedConnection;
+    }
+  );
+  personal.replacePersonalIntegrationTokens.mockImplementation(
+    async (input) => {
+      recordQuery(input.actor.organizationId);
       events.push("update");
+      storedConnection = {
+        ...connection,
+        encryptedTokens: input.encryptedTokens,
+        scopes: [input.scopes],
+        expiresAt: input.expiresAt,
+      };
       return true;
     }
   );
-  queries.deleteGoogleDriveConnectionIfUnchanged.mockImplementation(
-    async (row) => {
-      recordQuery(row.organizationId);
+  personal.revokePersonalIntegrationConnection.mockImplementation(
+    async (connector) => {
+      recordQuery(connector.organizationId);
       events.push("delete");
+      storedConnection = null;
       return true;
     }
   );
@@ -169,12 +195,19 @@ async function requestFor(organizationId: string, userId: string) {
   );
 }
 
-it("exchanges the code before saving the grant under the signed-in admin", async () => {
+it("exchanges the code before saving the grant under the signed-in member", async () => {
   const response = await callback(
     await requestFor(actor.organizationId, actor.userId)
   );
   expect(response.headers.get("location")).toContain("googleDrive=connected");
   expect(events).toEqual(["authorization_code", "save"]);
+  expect(personal.savePersonalIntegrationConnection).toHaveBeenCalledWith(
+    expect.objectContaining({
+      actor: expect.objectContaining(actor),
+      providerId: "google_drive",
+      source: "oauth",
+    })
+  );
 });
 
 it.each([
@@ -196,23 +229,26 @@ it("refreshes an expired grant between scoped status reads and the conditional w
     connected: ["google_drive"],
     needsReconnect: [],
   });
-  expect(events).toEqual(["read", "read", "refresh_token", "update"]);
-  expect(queries.updateGoogleDriveConnectionIfUnchanged).toHaveBeenCalledWith(
+  expect(events).toEqual(["read", "refresh_token", "update", "read"]);
+  expect(personal.replacePersonalIntegrationTokens).toHaveBeenCalledWith(
     expect.objectContaining({
+      actor: expect.objectContaining(actor),
+      providerId: "google_drive",
       connectionId: connection.connectionId,
       previousEncryptedTokens: connection.encryptedTokens,
     })
   );
 });
 
-it("revokes outside the read phase and conditionally deletes the same workspace connection", async () => {
+it("revokes outside the read phase and conditionally deletes the same personal connection", async () => {
   const response = await disconnect();
   expect(await response.json()).toEqual({ revoked: true, disconnected: true });
   expect(events).toEqual(["read", "revoke", "delete"]);
-  expect(queries.deleteGoogleDriveConnectionIfUnchanged).toHaveBeenCalledWith({
-    organizationId: actor.organizationId,
-    connectionId: connection.connectionId,
-  });
+  expect(personal.revokePersonalIntegrationConnection).toHaveBeenCalledWith(
+    expect.objectContaining(actor),
+    "google_drive",
+    connection.connectionId
+  );
 });
 
 it("does not save broader permissions than the authenticated choice", async () => {
@@ -222,7 +258,7 @@ it("does not save broader permissions than the authenticated choice", async () =
   );
   expect(response.headers.get("location")).toContain("googleDrive=error");
   expect(events).toEqual(["authorization_code"]);
-  expect(queries.saveGoogleDriveConnection).not.toHaveBeenCalled();
+  expect(personal.savePersonalIntegrationConnection).not.toHaveBeenCalled();
 });
 
 it("rejects an ambiguous callback before exchanging its code", async () => {
@@ -236,7 +272,13 @@ it("rejects an ambiguous callback before exchanging its code", async () => {
 
 it("never replaces a restricted grant with a broader refresh", async () => {
   returnedScope = `${GOOGLE_DRIVE_SCOPE} ${GOOGLE_GMAIL_SEND_SCOPE}`;
-  await status();
-  expect(events).toEqual(["read", "read", "refresh_token"]);
-  expect(queries.updateGoogleDriveConnectionIfUnchanged).not.toHaveBeenCalled();
+  const response = await status();
+  // A refresh that reports a scope outside the stored grant is refused and
+  // the restricted grant is left untouched.
+  expect(events).toEqual(["read", "refresh_token", "read"]);
+  expect(personal.replacePersonalIntegrationTokens).not.toHaveBeenCalled();
+  expect(await response.json()).toMatchObject({
+    connected: [],
+    needsReconnect: ["google_drive"],
+  });
 });

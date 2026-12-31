@@ -33,8 +33,12 @@ async function GETHandler(request: Request) {
   if (!caller || caller.kind !== "owner") {
     return unauthorized();
   }
-  await expireDueSessions(callerOrganizationId(caller));
-  const sessions = await listSessions(callerOrganizationId(caller), 20);
+  await expireDueSessions(callerOrganizationId(caller), caller.userId);
+  const sessions = await listSessions(
+    callerOrganizationId(caller),
+    caller.userId,
+    20
+  );
   return json({ sessions });
 }
 

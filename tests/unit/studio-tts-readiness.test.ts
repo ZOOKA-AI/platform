@@ -86,6 +86,7 @@ describe("narration readiness", () => {
       ready: true,
       engine: "piper",
       voice: "voice.onnx",
+      license: expect.stringContaining("licences unverified"),
     });
     expect(mocks.media).toHaveBeenCalledOnce();
     expect(mocks.run).toHaveBeenCalledOnce();

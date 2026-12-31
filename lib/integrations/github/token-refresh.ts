@@ -3,6 +3,7 @@ import "server-only";
 import {
   type IntegrationDbPhase,
   inCurrentIntegrationScope,
+  integrationActor,
 } from "@/lib/integrations/db-phase";
 
 import {
@@ -111,8 +112,16 @@ export async function getFreshGitHubOAuthToken(
   organizationId: string,
   runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ): Promise<string | null> {
+  const actor = integrationActor(runDb, organizationId);
+  if (!actor) {
+    return null;
+  }
   const stored = await runDb(() =>
-    getStoredOAuthTokenBundle(organizationId, "github")
+    getStoredOAuthTokenBundle(
+      organizationId,
+      "github",
+      integrationActor(runDb, organizationId)?.userId ?? null
+    )
   ).catch(() => null);
   if (!stored?.tokens.accessToken) {
     return null;
@@ -134,7 +143,11 @@ export async function getFreshGitHubOAuthToken(
   if (!refreshed) {
     // A parallel request may have used the single-use refresh token first and saved the result.
     const again = await runDb(() =>
-      getStoredOAuthTokenBundle(organizationId, "github")
+      getStoredOAuthTokenBundle(
+        organizationId,
+        "github",
+        integrationActor(runDb, organizationId)?.userId ?? null
+      )
     ).catch(() => null);
     return again?.tokens.accessToken && isCurrent(again.tokenExpiresAt)
       ? again.tokens.accessToken
@@ -143,6 +156,8 @@ export async function getFreshGitHubOAuthToken(
   const saved = await runDb(() =>
     updateOAuthTokensIfUnchanged({
       organizationId,
+      userId: actor.userId,
+      connectionId: stored.connectionId,
       provider: "github",
       previousEncryptedTokens: stored.encryptedTokens,
       tokens: refreshed.tokens,
@@ -155,7 +170,11 @@ export async function getFreshGitHubOAuthToken(
     return refreshed.tokens.accessToken;
   }
   const current = await runDb(() =>
-    getStoredOAuthTokenBundle(organizationId, "github")
+    getStoredOAuthTokenBundle(
+      organizationId,
+      "github",
+      integrationActor(runDb, organizationId)?.userId ?? null
+    )
   ).catch(() => null);
   return current?.tokens.accessToken && isCurrent(current.tokenExpiresAt)
     ? current.tokens.accessToken

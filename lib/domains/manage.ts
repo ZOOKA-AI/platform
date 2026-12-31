@@ -121,7 +121,7 @@ export async function manageDomain(
     }
     const runDb = integrationDbPhases({ organizationId, userId });
     const token = await runDb(() =>
-      getOAuthAccessToken(organizationId, "vercel")
+      getOAuthAccessToken(organizationId, "vercel", userId)
     );
     if (!token) {
       return reply({ code: "CONNECT_VERCEL" }, 409);

@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -43,6 +44,7 @@ const DEFAULT_CONFIG: RuntimeConfig = {
 };
 
 interface AnyPage {
+  setViewportSize(size: { width: number; height: number }): Promise<void>;
   goto(url: string, options?: unknown): Promise<unknown>;
   click(selector: string, options?: unknown): Promise<void>;
   fill(selector: string, value: string, options?: unknown): Promise<void>;
@@ -53,8 +55,10 @@ interface AnyPage {
   title(): Promise<string>;
   waitForTimeout(ms: number): Promise<void>;
   locator(selector: string): import("playwright-core").Locator;
+  frames(): import("playwright-core").Frame[];
   isClosed(): boolean;
   on(event: string, handler: (...args: unknown[]) => void): void;
+  off(event: string, handler: (...args: unknown[]) => void): void;
   mouse: { click(x: number, y: number, options?: unknown): Promise<void> };
   keyboard: {
     type(text: string, options?: unknown): Promise<void>;
@@ -63,6 +67,14 @@ interface AnyPage {
   textContent(selector: string): Promise<string | null>;
   close(): Promise<void>;
 }
+
+const SENSITIVE_INPUTS =
+  'input[type=password i],input[autocomplete~="one-time-code" i],input[autocomplete~="current-password" i],input[autocomplete~="new-password" i],input[autocomplete*="cc-" i]';
+const DOCUMENT_EVENTS = [
+  "frameattached",
+  "framedetached",
+  "framenavigated",
+] as const;
 
 interface AnyContext {
   newPage(): Promise<AnyPage>;
@@ -81,6 +93,11 @@ interface SessionHandle {
   organizationId: string;
   context: AnyContext;
   page: AnyPage;
+  // A reattached CDP page can appear inside a shared default context.
+  // Closing the context in that case could terminate somebody else's tab.
+  adopted?: boolean;
+  targetBinding?: string;
+  peer?: import("playwright-core").Browser;
   steps: number;
   /** Set when Chromium reports a crash or the connection drops. Never cleared by guessing. */
   crashed: string | null;
@@ -123,6 +140,59 @@ async function loadChromium(): Promise<ChromiumLauncher> {
       );
     });
   return chromiumPromise;
+}
+
+function targetKey(
+  organizationId: string,
+  sessionId: string,
+  targetId: string
+) {
+  return createHash("sha256")
+    .update(JSON.stringify([organizationId, sessionId, targetId]))
+    .digest("hex");
+}
+
+// A dropped CDP connection closes every local Page object, even while its
+// remote target can still be running. Require a reply from the original peer.
+async function peerConfirmsAbsent(
+  peer: import("playwright-core").Browser,
+  organizationId: string,
+  sessionId: string,
+  binding: string
+) {
+  if (!peer.isConnected()) {
+    return false;
+  }
+  const cdp = await peer.newBrowserCDPSession();
+  try {
+    const { targetInfos } = await cdp.send("Target.getTargets");
+    return (
+      peer.isConnected() &&
+      targetInfos.every(
+        ({ targetId }) =>
+          targetKey(organizationId, sessionId, targetId) !== binding
+      )
+    );
+  } finally {
+    await cdp.detach().catch(() => undefined);
+  }
+}
+
+async function targetBinding(
+  page: import("playwright-core").Page,
+  organizationId: string,
+  sessionId: string
+) {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const { targetInfo } = await cdp.send("Target.getTargetInfo");
+    if (!targetInfo.targetId || targetInfo.type !== "page") {
+      throw new Error("missing_browser_target");
+    }
+    return targetKey(organizationId, sessionId, targetInfo.targetId);
+  } finally {
+    await cdp.detach().catch(() => undefined);
+  }
 }
 
 class BrowserRuntime {
@@ -185,8 +255,9 @@ class BrowserRuntime {
 
   async open(
     sessionId: string,
-    organizationId: string
-  ): Promise<{ ok: true } | BrowserFailure> {
+    organizationId: string,
+    requireFresh = false
+  ): Promise<{ ok: true; targetBinding?: string } | BrowserFailure> {
     const existing = this.sessions.get(sessionId);
     if (existing) {
       // A session id belongs to one workspace. Re-opening it from another is refused here as well as
@@ -198,8 +269,16 @@ class BrowserRuntime {
           message: "refused",
         };
       }
-      return { ok: true };
+      if (requireFresh) {
+        return {
+          ok: false,
+          code: "session_changed",
+          message: "Browser already exists",
+        };
+      }
+      return { ok: true, targetBinding: existing.targetBinding };
     }
+    let pending: AnyContext | undefined;
     try {
       const browser = await this.ensureBrowser();
       const context = await browser.newContext({
@@ -209,10 +288,24 @@ class BrowserRuntime {
         timezoneId: "Asia/Dubai",
         serviceWorkers: "block",
       });
+      pending = context;
       const page = await context.newPage();
+      const peer =
+        this.engineName === "local_chromium"
+          ? undefined
+          : (browser as import("playwright-core").Browser);
+      const binding = peer
+        ? await targetBinding(
+            page as import("playwright-core").Page,
+            organizationId,
+            sessionId
+          )
+        : randomUUID();
       const handle: SessionHandle = {
         organizationId,
         context,
+        targetBinding: binding,
+        peer,
         page,
         steps: 0,
         crashed: null,
@@ -227,9 +320,18 @@ class BrowserRuntime {
           handle.crashed = "page_closed";
         }
       });
+      if (this.sessions.has(sessionId)) {
+        await context.close();
+        return {
+          ok: false,
+          code: "session_changed",
+          message: "Browser changed during launch",
+        };
+      }
       this.sessions.set(sessionId, handle);
-      return { ok: true };
+      return { ok: true, targetBinding: binding };
     } catch (error) {
+      await pending?.close().catch(() => undefined);
       // The reason matters to whoever has to fix the engine: a refused token and a refused
       // connection look identical if only the code survives.
       const message = describe(error);
@@ -238,11 +340,67 @@ class BrowserRuntime {
     }
   }
 
-  async close(sessionId: string): Promise<void> {
+  // Capture the actual in-process handle, not just the logical session.
+  // A recover or reattach may replace it while storage is being queried.
+  observe(sessionId: string, organizationId: string) {
     const handle = this.sessions.get(sessionId);
-    this.sessions.delete(sessionId);
-    if (handle) {
-      await handle.context.close().catch(() => undefined);
+    if (!handle || handle.organizationId !== organizationId) {
+      return null;
+    }
+    if (handle.peer && !handle.peer.isConnected()) {
+      // Drop only the unusable transport. A retry must independently verify
+      // the durable target through a new connection before attempting close.
+      this.sessions.delete(sessionId);
+      return null;
+    }
+    return () => this.sessions.get(sessionId) === handle;
+  }
+
+  // A read never closes a tab. Only forget handles already known to be
+  // closed locally. This does not issue or stand in for a closure receipt.
+  forgetClosed(sessionId: string, organizationId: string) {
+    const handle = this.sessions.get(sessionId);
+    if (handle?.organizationId === organizationId && handle.page.isClosed()) {
+      this.sessions.delete(sessionId);
+    }
+  }
+
+  async close(sessionId: string): Promise<boolean> {
+    const handle = this.sessions.get(sessionId);
+    if (!handle) {
+      return false;
+    }
+    try {
+      if (handle.peer && !handle.peer.isConnected()) {
+        return false;
+      }
+      if (handle.adopted) {
+        if (!handle.page.isClosed()) {
+          await handle.page.close();
+        }
+      } else {
+        await handle.context.close();
+      }
+      if (
+        !handle.page.isClosed() ||
+        (handle.peer &&
+          (!handle.targetBinding ||
+            !(await peerConfirmsAbsent(
+              handle.peer,
+              handle.organizationId,
+              sessionId,
+              handle.targetBinding
+            ))))
+      ) {
+        return false;
+      }
+      if (this.sessions.get(sessionId) === handle) {
+        this.sessions.delete(sessionId);
+      }
+      return true;
+    } catch {
+      // Keep the handle available for an explicit cleanup retry.
+      return false;
     }
   }
 
@@ -256,9 +414,18 @@ class BrowserRuntime {
     }
   }
 
-  has(sessionId: string, organizationId: string): boolean {
+  has(
+    sessionId: string,
+    organizationId: string,
+    binding?: string | null
+  ): boolean {
     const handle = this.sessions.get(sessionId);
-    return Boolean(handle && handle.organizationId === organizationId);
+    return Boolean(
+      handle &&
+        (!handle.peer || handle.peer.isConnected()) &&
+        handle.organizationId === organizationId &&
+        (binding === undefined || (binding && binding === handle.targetBinding))
+    );
   }
 
   /**
@@ -274,13 +441,15 @@ class BrowserRuntime {
     sessionId: string,
     organizationId: string,
     endpoint: string,
-    preferredUrl?: string
+    lookupBinding?: () => Promise<string | null>
   ): Promise<
     { ok: true; adopted: "existing_tab" | "new_tab" } | BrowserFailure
   > {
     const existing = this.sessions.get(sessionId);
     if (existing) {
-      return existing.organizationId === organizationId
+      return existing.organizationId === organizationId &&
+        existing.targetBinding &&
+        existing.targetBinding === (await lookupBinding?.())
         ? { ok: true, adopted: "existing_tab" }
         : {
             ok: false,
@@ -290,38 +459,44 @@ class BrowserRuntime {
     }
     try {
       const chromium = await loadChromium();
-      const browser = await chromium.connectOverCDP(endpoint);
+      const browser =
+        this.engineName === "remote_cdp" && this.browser?.isConnected()
+          ? (this.browser as import("playwright-core").Browser)
+          : await chromium.connectOverCDP(endpoint);
       this.browser = browser;
       this.engineName = "remote_cdp";
-      const openedContexts = browser.contexts();
-      const createdContext = openedContexts[0] ?? null;
-      const baseContext =
-        createdContext ??
-        (await browser.newContext({
-          viewport: { width: 1366, height: 900 },
-          acceptDownloads: true,
-          locale: "ar-AE",
-          timezoneId: "Asia/Dubai",
-          serviceWorkers: "block",
-        }));
-      // A remote engine may keep the live tab in any context it opened for this session, so look
-      // across all of them: matching the session's own pages beats the blank tab that a fresh
-      // connection always exposes first.
-      const pages = openedContexts.flatMap((candidate) => candidate.pages());
-      const tuned = preferredUrl
-        ? pages.find((candidate) => candidate.url().startsWith(preferredUrl))
-        : undefined;
-      const page =
-        tuned ??
-        pages.find((candidate) => candidate.url() !== "about:blank") ??
-        pages[0];
-      const adopted = page ? "existing_tab" : "new_tab";
-      const livePage = page ?? (await baseContext.newPage());
-      const context = page ? page.context() : baseContext;
+      // A URL or the first nonblank page can belong to another workspace.
+      // Only the target recorded at authenticated startup may be adopted.
+      const binding = await lookupBinding?.();
+      const pages = browser.contexts().flatMap((context) => context.pages());
+      let livePage: import("playwright-core").Page | undefined;
+      if (binding) {
+        for (const page of pages) {
+          const actual = await targetBinding(
+            page,
+            organizationId,
+            sessionId
+          ).catch(() => null);
+          if (actual === binding) {
+            livePage = page;
+            break;
+          }
+        }
+      }
+      if (!livePage) {
+        return {
+          ok: false,
+          code: "unverified_browser_target",
+          message: "No verified tab for this session",
+        };
+      }
       const handle: SessionHandle = {
         organizationId,
-        context,
+        context: livePage.context(),
         page: livePage,
+        adopted: true,
+        peer: browser,
+        targetBinding: binding ?? undefined,
         steps: 0,
         crashed: null,
       };
@@ -333,8 +508,15 @@ class BrowserRuntime {
           handle.crashed = "page_closed";
         }
       });
+      if (this.sessions.has(sessionId)) {
+        return {
+          ok: false,
+          code: "session_changed",
+          message: "Browser changed during attachment",
+        };
+      }
       this.sessions.set(sessionId, handle);
-      return { ok: true, adopted };
+      return { ok: true, adopted: "existing_tab" };
     } catch (error) {
       const message = describe(error);
       console.error("[browser] reattach failed:", message);
@@ -654,6 +836,96 @@ class BrowserRuntime {
     }
   }
 
+  async viewport(
+    sessionId: string,
+    organizationId: string,
+    mode: "phone" | "desktop"
+  ) {
+    const handle = this.handle(sessionId, organizationId);
+    if ("ok" in handle) {
+      return handle;
+    }
+    const exhausted = this.budget(handle);
+    if (exhausted) {
+      return exhausted;
+    }
+    try {
+      await handle.page.setViewportSize(
+        mode === "phone"
+          ? { width: 390, height: 844 }
+          : { width: 1366, height: 900 }
+      );
+      return { ok: true as const };
+    } catch {
+      return { ok: false as const, code: "viewport_unavailable" };
+    }
+  }
+
+  // Masks belong to the documents present when the screenshot starts.
+  // Never stream or save bytes from a changed frame tree, even if the
+  // same iframe navigated back or was removed before capture completed.
+  private async capture(page: AnyPage) {
+    const deadline = Date.now() + 5000;
+    let generation = 0;
+    const invalidate = () => {
+      generation += 1;
+    };
+    for (const event of DOCUMENT_EVENTS) {
+      page.on(event, invalidate);
+    }
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const timeout = deadline - Date.now();
+        if (timeout <= 0) {
+          break;
+        }
+        const before = generation;
+        const frames = page.frames();
+        let data: Buffer;
+        try {
+          data = await page.screenshot({
+            type: "png",
+            fullPage: false,
+            scale: "css",
+            timeout,
+            // Also hide controls inserted after Playwright resolves its masks.
+            style: `${SENSITIVE_INPUTS} { opacity: 0 !important; }`,
+            mask: frames.map((frame) => frame.locator(SENSITIVE_INPUTS)),
+          });
+        } catch (error) {
+          // A detached mask locator can reject before Chromium returns bytes.
+          // Only retry a known document change, within the same time budget.
+          if (before === generation || page.isClosed()) {
+            throw error;
+          }
+          continue;
+        }
+        if (before === generation && !page.isClosed()) {
+          return data;
+        }
+      }
+      throw new Error("unstable_browser_frame");
+    } finally {
+      for (const event of DOCUMENT_EVENTS) {
+        page.off(event, invalidate);
+      }
+    }
+  }
+
+  // Live frames stay in memory. Only explicit evidence requests write files.
+  async frame(sessionId: string, organizationId: string) {
+    const handle = this.handle(sessionId, organizationId);
+    if ("ok" in handle) {
+      return handle;
+    }
+    try {
+      const data = await this.capture(handle.page);
+      return { ok: true as const, data };
+    } catch {
+      return { ok: false as const, code: "frame_unavailable" };
+    }
+  }
+
   async screenshot(
     sessionId: string,
     organizationId: string,
@@ -678,7 +950,7 @@ class BrowserRuntime {
         directory,
         `${sessionId}-${Date.now()}-${safeLabel}.png`
       );
-      const buffer = await handle.page.screenshot({ fullPage: false });
+      const buffer = await this.capture(handle.page);
       await writeFile(path, buffer);
       return {
         ok: true,

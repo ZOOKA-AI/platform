@@ -1,3 +1,12 @@
+import type { WorkerTool } from "@/lib/agents/worker-types";
+import { listWorkspaceIntegrations } from "@/lib/integrations/catalog";
+import { runConnectorOperation } from "@/lib/integrations/connectors/execute";
+import {
+  buildIntegrationMatrix,
+  matrixTotals,
+} from "@/lib/integrations/connectors/matrix";
+import { getConnectorSpec } from "@/lib/integrations/connectors/registry";
+import { isOAuthProviderId } from "@/lib/integrations/oauth/config";
 // Connector skills for the worker.
 //
 // The chat surface could already inspect and call connectors; a queued task
@@ -12,18 +21,9 @@
 //
 // None of them returns a credential, and none claims a verification it did not
 // perform: an unconnected provider is reported as unconnected, not as empty.
-
-import type { WorkerTool } from "@/lib/agents/worker-types";
-import { listWorkspaceIntegrations } from "@/lib/integrations/catalog";
-import { runConnectorOperation } from "@/lib/integrations/connectors/execute";
-import {
-  buildIntegrationMatrix,
-  matrixTotals,
-} from "@/lib/integrations/connectors/matrix";
-import { getConnectorSpec } from "@/lib/integrations/connectors/registry";
-import { isOAuthProviderId } from "@/lib/integrations/oauth/config";
 import { connectorSettingsHref } from "@/lib/integrations/settings-link";
 import { TOKEN_PROVIDERS } from "@/lib/integrations/token-providers";
+import { personalWorkerActor } from "../worker-actor";
 
 /** Providers that authorize through their own route rather than the generic one. */
 const BESPOKE_AUTHORIZE: Record<string, string> = {
@@ -87,7 +87,7 @@ export const connectorCatalog: WorkerTool = {
           readOperations: row.readOperations,
           blockers: row.blockers,
         })),
-        note: "Run connector_status for what this workspace has connected, and connector_read to call one operation.",
+        note: "Run connector_status for what this person has connected, and connector_read to call one operation.",
       },
     };
   },
@@ -99,8 +99,17 @@ export const connectorStatus: WorkerTool = {
   timeoutMs: 15_000,
   maxAttempts: 1,
   description:
-    "Reports which providers this workspace has connected, with the account name and any last error. Read-only: it lists stored connections and contacts no provider.",
-  async run({ organizationId, signal }) {
+    "Reports which providers this person has connected, with the account name and any last error. Read-only: it lists stored connections and contacts no provider.",
+  async run(context) {
+    const { organizationId, signal, runDb } = context;
+    const actor = personalWorkerActor(context);
+    if (!actor || !runDb) {
+      return {
+        ok: false,
+        error: "task_actor_required",
+        summary: "Recreate this task from your signed-in account.",
+      };
+    }
     if (signal.aborted) {
       return {
         ok: false,
@@ -108,13 +117,15 @@ export const connectorStatus: WorkerTool = {
         error: "aborted",
       };
     }
-    const connections = await listWorkspaceIntegrations(organizationId);
+    const connections = await runDb(() =>
+      listWorkspaceIntegrations(organizationId, actor.userId)
+    );
     const connected = connections.filter((row) => row.status === "connected");
     return {
       ok: true,
       summary: connected.length
         ? `${connected.length} provider(s) connected: ${connected.map((row) => row.providerId).join(", ")}.`
-        : "No provider is connected for this workspace yet.",
+        : "No provider is connected for your account yet.",
       evidence: {
         connected: connected.map((row) => ({
           providerId: row.providerId,
@@ -147,8 +158,9 @@ export const connectorRead: WorkerTool = {
   timeoutMs: 30_000,
   maxAttempts: 2,
   description:
-    "Runs one read operation on a connected provider for this workspace and returns a compact result. It refuses writes, unknown providers and unconnected accounts instead of pretending the call happened.",
-  async run({ organizationId, payload, signal }) {
+    "Runs one read operation on a connected provider for this person and returns a compact result. It refuses writes, unknown providers and unconnected accounts instead of pretending the call happened.",
+  async run(context) {
+    const { organizationId, payload, signal, runDb } = context;
     const providerId =
       typeof payload.providerId === "string" ? payload.providerId.trim() : "";
     const operationId =
@@ -185,10 +197,21 @@ export const connectorRead: WorkerTool = {
         error: "aborted",
       };
     }
+    const actor = personalWorkerActor(context);
+    if (!actor || !runDb) {
+      return {
+        ok: false,
+        error: "task_actor_required",
+        summary: "Recreate this task from your signed-in account.",
+      };
+    }
     const result = await runConnectorOperation({
       workspaceId: organizationId,
       providerId,
       operationId,
+      userId: actor.userId,
+      runDb,
+      signal,
     });
     if (!result.ok) {
       return {

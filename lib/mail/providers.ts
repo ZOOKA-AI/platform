@@ -17,7 +17,9 @@
  * seam".
  */
 
-import { getIntegrationTokens } from "@/lib/integrations/catalog";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
+import { getGoogleDriveAccessToken } from "@/lib/integrations/google-drive/server";
+import { GOOGLE_GMAIL_SCOPE } from "@/lib/integrations/google-drive/token-response";
 import { guardedFetch } from "@/lib/studio/outbound-guard";
 
 import { displayName, htmlToText, sanitizeHtml } from "./sanitize";
@@ -157,14 +159,19 @@ export type GmailReadResult =
  */
 export async function readGmailMessages(input: {
   workspaceId: string;
+  userId: string;
   folder?: MailFolder;
   limit?: number;
 }): Promise<GmailReadResult> {
-  const tokens = await getIntegrationTokens(input.workspaceId, "gmail").catch(
-    () => null
-  );
-  const token =
-    typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
+  const runDb = integrationDbPhases({
+    organizationId: input.workspaceId,
+    userId: input.userId,
+  });
+  const token = await getGoogleDriveAccessToken(
+    input.workspaceId,
+    runDb,
+    GOOGLE_GMAIL_SCOPE
+  ).catch(() => null);
   if (!token) {
     return { ok: false, reason: "not_connected" };
   }

@@ -10,6 +10,7 @@ import {
   unauthorized,
 } from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
+import { taskViewerPredicate } from "@/lib/agents/task-visibility";
 import { db } from "@/lib/db/queries";
 import { agentIdentity, agentTask } from "@/lib/db/schema";
 
@@ -76,6 +77,7 @@ async function POSTHandler(request: Request) {
     .where(
       and(
         eq(agentTask.organizationId, organizationId),
+        taskViewerPredicate(caller.userId),
         eq(agentTask.status, "in_progress"),
         isNull(agentTask.reportedAt),
         // Stale means: the owner sent a heartbeat and then went quiet, or the claim itself is old.
@@ -108,6 +110,7 @@ async function POSTHandler(request: Request) {
         and(
           eq(agentTask.id, task.id),
           eq(agentTask.organizationId, organizationId),
+          taskViewerPredicate(caller.userId),
           eq(agentTask.status, "in_progress")
         )
       )

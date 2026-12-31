@@ -3,6 +3,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import { saveIntegrationConnection } from "@/lib/integrations/catalog";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { lovableTokenMetadata } from "@/lib/integrations/lovable/token-refresh";
 import { notionOAuthMetadata } from "@/lib/integrations/notion/token-refresh";
 import {
@@ -54,14 +55,21 @@ export async function startAppConnect(
   provider: AppConnectProviderId
 ) {
   const origin = new URL(request.url).origin;
-  const context = await requireWorkspaceRole("admin");
+  const context = await requireWorkspaceRole("member");
   if (!context || context.user.type !== "regular") {
     return NextResponse.json(
       { error: "Workspace admin access required." },
       { status: 403 }
     );
   }
-  const entitlements = await getWorkspaceEntitlements(context.organizationId);
+  const runDb = integrationDbPhases({
+    organizationId: context.organizationId,
+    userId: context.user.id,
+  });
+  const entitlements = await getWorkspaceEntitlements(
+    context.organizationId,
+    runDb
+  );
   if (!entitlements.canConnectIntegrations) {
     return settings(origin, provider, "upgrade");
   }
@@ -121,9 +129,9 @@ function readCookie(request: Request, name: string): string | undefined {
 }
 
 /**
- * Step 2: the provider sends the admin back. Every check runs before anything
+ * Step 2: the provider sends the user back. Every check runs before anything
  * is stored: signed state bound to this workspace, user and store; Shopify's
- * own HMAC; the same signed-in admin; a real token; and a live call proving the
+ * own HMAC; the same signed-in user; a real token; and a live call proving the
  * token reads the account. Only then is it saved, encrypted, in the same shape
  * as a pasted token.
  */
@@ -179,15 +187,20 @@ export async function finishAppConnect(
     return fail("error");
   }
 
-  // The admin who started the flow must be the one finishing it, in the same workspace.
-  const context = await requireWorkspaceRole("admin");
+  // The user who started the flow must be the one finishing it, in the same workspace.
+  const context = await requireWorkspaceRole("member");
   if (
     !context ||
+    context.user.type !== "regular" ||
     context.organizationId !== verified.organizationId ||
     context.user.id !== verified.userId
   ) {
     return fail("error");
   }
+  const runDb = integrationDbPhases({
+    organizationId: context.organizationId,
+    userId: context.user.id,
+  });
 
   let credential: string | null = null;
   let tokenMetadata:
@@ -273,23 +286,26 @@ export async function finishAppConnect(
   }
 
   try {
-    await saveIntegrationConnection({
-      workspaceId: verified.organizationId,
-      providerId: provider,
-      tokens: {
-        accessToken: credential,
-        tokenType: "bearer",
-        connectedVia: "oauth",
-        ...account.extra,
-        ...tokenMetadata,
-      },
-      scopes: definition.scopes,
-      displayName: account.accountName,
-      connectedBy: verified.userId,
-      expiresAt: tokenMetadata?.expiresAt
-        ? new Date(tokenMetadata.expiresAt)
-        : null,
-    });
+    await runDb(() =>
+      saveIntegrationConnection({
+        workspaceId: context.organizationId,
+        userId: context.user.id,
+        providerId: provider,
+        tokens: {
+          accessToken: credential,
+          tokenType: "bearer",
+          connectedVia: "oauth",
+          ...account.extra,
+          ...tokenMetadata,
+        },
+        scopes: definition.scopes,
+        displayName: account.accountName,
+        connectedBy: verified.userId,
+        expiresAt: tokenMetadata?.expiresAt
+          ? new Date(tokenMetadata.expiresAt)
+          : null,
+      })
+    );
   } catch {
     return fail("storage_failed");
   }

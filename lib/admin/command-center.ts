@@ -8,9 +8,16 @@ import {
   readHostingCost,
   readRevenue,
 } from "@/lib/admin/finance";
+import {
+  type AdminPersonalViewer,
+  adminApprovalAuditVisibility,
+  adminPersonalViewer,
+  adminTaskRecordVisibility,
+} from "@/lib/admin/personal-visibility";
 import { messageOf, stateOf } from "@/lib/admin/probe";
 import type { PlatformRoleName } from "@/lib/auth/platform-role-policy";
 import { adminDb } from "@/lib/db/queries";
+import { agentApproval } from "@/lib/db/schema";
 
 /**
  * Real numbers for the admin command center.
@@ -19,7 +26,7 @@ import { adminDb } from "@/lib/db/queries";
  *  - every value comes from the production database or a live probe, never a constant;
  *  - a read that fails is `unavailable` with its reason, never a zero;
  *  - a service with no credential in this environment is `not_connected`, not "down";
- *  - no user content is read: counts, dates and statuses only.
+ *  - platform metrics are aggregates; personal approval details stay with their viewer.
  */
 
 const QUERY_TIMEOUT_MS = 7000;
@@ -710,7 +717,9 @@ async function serviceProbes(): Promise<ServiceStatus[]> {
   return [database, ...vercelRows, github, n8n, neon, claude];
 }
 
-async function approvals(): Promise<CommandCenter["approvals"]> {
+async function approvals(
+  viewer: AdminPersonalViewer | null
+): Promise<CommandCenter["approvals"]> {
   try {
     const [count, list] = await Promise.all([
       rows(
@@ -718,7 +727,13 @@ async function approvals(): Promise<CommandCenter["approvals"]> {
       ),
       rows(sql`select "id"::text as id, coalesce("status", 'unknown') as status, "reason"::text as reason,
                       "createdAt"::text as created_at
-               from "AgentApproval" order by "createdAt" desc limit 5`),
+               from "AgentApproval"
+               where ${
+                 viewer
+                   ? sql`${agentApproval.organizationId} = ${viewer.organizationId} and ${adminTaskRecordVisibility(agentApproval.taskId, viewer.organizationId, viewer.userId)}`
+                   : sql`false`
+               }
+               order by "createdAt" desc limit 5`),
     ]);
     return {
       pending: num(count[0]?.value),
@@ -739,12 +754,16 @@ async function approvals(): Promise<CommandCenter["approvals"]> {
   }
 }
 
-async function auditLog(): Promise<CommandCenter["audit"]> {
+async function auditLog(
+  viewer: AdminPersonalViewer | null
+): Promise<CommandCenter["audit"]> {
   try {
     const list = await rows(sql`
       select "id"::text as id, coalesce("action", 'unknown') as action, "target"::text as target,
              coalesce("outcome", '') as outcome, "actorUserId"::text as actor, "createdAt"::text as created_at
-      from "PlatformAuditLog" order by "createdAt" desc limit 8`);
+      from "PlatformAuditLog"
+      where ${adminApprovalAuditVisibility(viewer)}
+      order by "createdAt" desc limit 8`);
     return {
       items: list.map((row) => ({
         id: text(row.id),
@@ -762,8 +781,10 @@ async function auditLog(): Promise<CommandCenter["audit"]> {
 }
 
 export async function getCommandCenter(
-  role: PlatformRoleName
+  role: PlatformRoleName,
+  viewer: AdminPersonalViewer | null = null
 ): Promise<CommandCenter> {
+  const actor = adminPersonalViewer(viewer?.organizationId, viewer?.userId);
   // Four independent groups, each one read where it used to be several: the series and the windows
   // are two statements instead of nine, and everything passes the shared ceiling in `limited`.
   const [
@@ -778,8 +799,8 @@ export async function getCommandCenter(
   ] = await Promise.all([
     usersBreakdown(),
     serviceProbes(),
-    approvals(),
-    auditLog(),
+    approvals(actor),
+    auditLog(actor),
     seriesAll(),
     windowsAll(),
     // Outside the database ceiling: these read Stripe and Vercel, not the pool.

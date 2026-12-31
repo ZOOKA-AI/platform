@@ -13,6 +13,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { AgentHub } from "@/components/workspace/agent-hub";
 import { WorkspaceLauncher } from "@/components/workspace-launcher";
 import { WorkspaceStart } from "@/components/workspace-start";
 import { listAgents } from "@/lib/agents/command-center";
@@ -31,12 +32,12 @@ import {
   summarizeSchedules,
 } from "@/lib/dashboard/sections";
 import { getChatsByOrganizationId } from "@/lib/db/queries";
-import { withTenantPage } from "@/lib/db/request-tenant";
 import {
   ensureWalletForCurrentPeriod,
   readWallet,
 } from "@/lib/db/token-wallets";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { getLiveIntegrationStatus } from "@/lib/integrations/live-status";
 import { listProjects } from "@/lib/projects/store";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
@@ -83,6 +84,13 @@ async function Dashboard() {
       lang={lang}
       style={{ fontFamily: fontOf(lang) }}
     >
+      {context.user.type !== "guest" && (
+        <AgentHub
+          canManage={context.role === "owner" || context.role === "admin"}
+          key={storageKey}
+          lang={lang}
+        />
+      )}
       <section className="relative isolate overflow-hidden rounded-[1.5rem] border border-indigo-400/30 bg-[linear-gradient(125deg,#101835_0%,#1d1944_56%,#132951_100%)] p-4 text-white shadow-lg shadow-indigo-950/15 sm:p-6 md:p-8">
         <div
           aria-hidden="true"
@@ -152,6 +160,12 @@ async function DashboardDetails({
   const ar = lang === "ar";
   const t = (arabic: string, english: string) => (ar ? arabic : english);
   const org = context.organizationId;
+  // Suspense children render after their parent has resolved. Scope the reads
+  // here, rather than a transaction around the shell that has already ended.
+  const runDb = integrationDbPhases({
+    organizationId: org,
+    userId: context.user.id,
+  });
 
   const [agents, projects, chats, schedules, integrations, plan, wallet] =
     await Promise.all([
@@ -179,25 +193,31 @@ async function DashboardDetails({
       section(
         async () =>
           (
-            await getChatsByOrganizationId({
-              organizationId: org,
-              userId: context.user.id,
-              limit: 5,
-              startingAfter: null,
-              endingBefore: null,
-            })
+            await runDb(() =>
+              getChatsByOrganizationId({
+                organizationId: org,
+                userId: context.user.id,
+                limit: 5,
+                startingAfter: null,
+                endingBefore: null,
+              })
+            )
           ).chats,
         "chats"
       ),
       section(
-        async () => summarizeSchedules(await listSchedules(org, 50)),
+        async () =>
+          summarizeSchedules(
+            await runDb(() => listSchedules(org, 50, context.user.id))
+          ),
         "schedules"
       ),
       section(
-        async () => summarizeIntegrations(await getLiveIntegrationStatus(org)),
+        async () =>
+          summarizeIntegrations(await getLiveIntegrationStatus(org, { runDb })),
         "integrations"
       ),
-      section(() => getWorkspaceEntitlements(org), "plan"),
+      section(() => getWorkspaceEntitlements(org, runDb), "plan"),
       section(() => readWallet(org), "wallet"),
     ]);
 
@@ -655,4 +675,4 @@ function DashboardSkeleton() {
   );
 }
 
-export default withTenantPage(Page);
+export default Page;

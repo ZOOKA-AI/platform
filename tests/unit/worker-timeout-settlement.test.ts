@@ -104,6 +104,17 @@ vi.mock("@/lib/agents/emergency", () => ({
   isEmergencyStopped: async () => state.stopped,
 }));
 vi.mock("@/lib/agents/command-center", () => ({
+  getTaskDispatchMetadata: async ({
+    organizationId,
+    taskId,
+  }: {
+    organizationId: string;
+    taskId: string;
+  }) =>
+    organizationId === "org-a"
+      ? { id: taskId, organizationId, actorUserId: null }
+      : null,
+  taskActorCanExecute: async () => false,
   getTask: async ({ organizationId }: { organizationId: string }) => {
     if (organizationId !== "org-a") {
       return null;
@@ -261,9 +272,9 @@ import { runTask } from "@/lib/agents/worker";
 const agent = {
   id: "agent-a",
   organizationId: "org-a",
-  allowedTools: ["github_repo_inspect"],
+  allowedTools: ["skill_run"],
 };
-const input = { taskId: "task-a", tool: "github_repo_inspect" };
+const input = { taskId: "task-a", tool: "skill_run" };
 
 beforeEach(() => {
   vi.useFakeTimers();

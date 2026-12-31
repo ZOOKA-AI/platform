@@ -39,6 +39,10 @@ async function collect(): Promise<{ name: string; sql: string }[]> {
         if (file === "0090_fk_indexes.sql") {
           continue;
         }
+        // The approval monitor ACL requires an explicit role and grant review.
+        if (file === "0093_approval_alert_monitor.sql") {
+          continue;
+        }
         out.push({
           name: `pending/${file}`,
           sql: await readFile(join(migrationsRoot, entry.name, file), "utf8"),

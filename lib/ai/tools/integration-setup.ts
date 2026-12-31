@@ -1,6 +1,9 @@
 import { tool } from "ai";
 import { z } from "zod";
-import { resolveProviderId } from "@/lib/agent/connector-status";
+import {
+  reauthorizationUrl,
+  resolveProviderId,
+} from "@/lib/agent/connector-status";
 import {
   inCurrentIntegrationScope,
   integrationDbPhases,
@@ -13,7 +16,6 @@ import {
 } from "@/lib/integrations/playbooks";
 import { INTEGRATION_PROVIDERS } from "@/lib/integrations/providers";
 import { checkIntegrationReadiness } from "@/lib/integrations/readiness";
-import { connectorSettingsHref } from "@/lib/integrations/settings-link";
 
 /**
  * Integration onboarding for any workspace: what exists, how to create the
@@ -22,15 +24,17 @@ import { connectorSettingsHref } from "@/lib/integrations/settings-link";
  */
 export function createIntegrationSetupTools(
   organizationId: string,
-  userId?: string | null
+  userId?: string | null,
+  options: { chatId?: string } = {}
 ) {
   const runDb = userId
     ? integrationDbPhases({ organizationId, userId })
     : inCurrentIntegrationScope;
+  const returnTo = options.chatId ? `/chat/${options.chatId}` : null;
   return {
     listIntegrationCatalog: tool({
       description:
-        "List every integration, its catalog status, the current workspace connection badge and whether it can be set up self-serve. This catalog does not verify provider reads, writes or execution; use testConnectorConnection for live read evidence.",
+        "List every integration, its catalog status, the signed-in user's own connection badge and whether they can set it up. Other members' accounts never count as connected. This catalog does not verify provider reads, writes or execution; use testConnectorConnection for live read evidence.",
       inputSchema: z.object({}),
       execute: async () => {
         // Cheap status read only: the eight live verifier calls belong to
@@ -78,7 +82,7 @@ export function createIntegrationSetupTools(
         }
         return {
           ...playbook,
-          connectUrl: connectorSettingsHref(playbook.providerId),
+          connectUrl: reauthorizationUrl(playbook.providerId, returnTo),
         };
       },
     }),
@@ -109,14 +113,19 @@ export function createIntegrationSetupTools(
         if (!playbook) {
           return { error: `No playbook for "${providerId}".` };
         }
+        const status = await getLiveIntegrationStatus(organizationId, {
+          runDb,
+        });
         return {
           providerId: playbook.providerId,
-          url: connectorSettingsHref(playbook.providerId),
+          url: reauthorizationUrl(playbook.providerId, returnTo),
+          connected: status.connected.has(playbook.providerId),
+          needsReconnect: status.needsReconnect.has(playbook.providerId),
           credential: playbook.credentialAr,
           credentialEn: playbook.credentialEn,
           selfServe: playbook.selfServe,
           note: playbook.selfServe
-            ? "المستخدم يلصق الاعتماد في الكارت، ثم نشغّل فحصًا حيًّا للتأكيد."
+            ? "اربط حسابك أنت من صفحة الإعدادات أو موافقة المزوّد، ثم نتحقق من الاتصال ونعود للمحادثة. لا ترسل كلمة المرور أو المفتاح هنا."
             : "هذا المزوّد يحتاج خطوة على مستوى المنصة قبل أن يستطيع مستخدم ربطه.",
         };
       },

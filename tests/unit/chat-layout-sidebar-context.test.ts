@@ -1,10 +1,9 @@
 import { createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ExpectStatic } from "vitest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ChatLayout from "@/app/(chat)/layout";
 import { useSidebar } from "@/components/ui/sidebar";
-import { requireTestMethod } from "./require-test-fixture";
+import { requireTestValue } from "@/tests/helpers/require-test-value";
 
 type SidebarReader = (props: { children: ReactNode }) => Promise<ReactNode>;
 
@@ -16,7 +15,10 @@ const mocks = vi.hoisted(() => ({
   entitlements: vi.fn(),
   platformRole: vi.fn(),
   appSidebar: vi.fn(),
-  billingProvider: vi.fn(({ children }: { children: ReactNode }) => children),
+  billingProvider: vi.fn(
+    ({ children }: { children: ReactNode; value: Record<string, unknown> }) =>
+      children
+  ),
   navContext: null as ReturnType<typeof useSidebar> | null,
   pageContext: null as ReturnType<typeof useSidebar> | null,
 }));
@@ -87,12 +89,14 @@ function SidebarConsumer() {
   });
 }
 
-async function renderLayoutChild(expect: ExpectStatic, children: ReactNode) {
+async function renderLayoutChild(children: ReactNode) {
+  // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
   expect(isValidElement(ChatLayout({ children }))).toBe(true);
+  // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
   expect(mocks.reader).toBeTypeOf("function");
   // Do not wrap the child in a provider here: the production layout must supply it.
   return renderToStaticMarkup(
-    await requireTestMethod(mocks, "reader")({ children })
+    await requireTestValue(mocks.reader)({ children })
   );
 }
 
@@ -120,6 +124,7 @@ beforeEach(() => {
   mocks.billing.mockResolvedValue(null);
   mocks.entitlements.mockResolvedValue({
     isPaid: false,
+    canConnectIntegrations: true,
     canUseAgentMode: false,
     agentRunsRemaining: 0,
   });
@@ -127,11 +132,33 @@ beforeEach(() => {
 });
 
 describe("chat layout sidebar context", () => {
+  it("passes Free connector access separately from paid Agent access", async () => {
+    mocks.workspace.mockResolvedValue(workspace());
+    await renderLayoutChild(createElement(SidebarConsumer));
+
+    const value = mocks.billingProvider.mock.calls[0]?.[0].value;
+    expect(value).toMatchObject({
+      isGuest: false,
+      canConnectIntegrations: true,
+      hasAgentPlan: false,
+      canUseAgentMode: false,
+    });
+  });
+
+  it("does not pass connector access to a guest workspace", async () => {
+    const guestWorkspace = workspace();
+    guestWorkspace.user.type = "guest";
+    mocks.workspace.mockResolvedValue(guestWorkspace);
+    await renderLayoutChild(createElement(SidebarConsumer));
+
+    expect(mocks.billingProvider.mock.calls[0]?.[0].value).toMatchObject({
+      isGuest: true,
+      canConnectIntegrations: false,
+    });
+  });
+
   it("keeps a sidebar consumer renderable when workspace context is absent", async () => {
-    const html = await renderLayoutChild(
-      expect,
-      createElement(SidebarConsumer)
-    );
+    const html = await renderLayoutChild(createElement(SidebarConsumer));
 
     expect(html).toContain('data-testid="page-sidebar-state"');
     expect(html).toContain('data-state="expanded"');
@@ -145,7 +172,6 @@ describe("chat layout sidebar context", () => {
 
   it("preserves public page geometry without displaying authenticated navigation", async () => {
     const html = await renderLayoutChild(
-      expect,
       createElement("main", { id: "public-page" }, "Public landing page")
     );
     const wrapperClasses =
@@ -171,10 +197,7 @@ describe("chat layout sidebar context", () => {
           : undefined
       );
 
-      const html = await renderLayoutChild(
-        expect,
-        createElement(SidebarConsumer)
-      );
+      const html = await renderLayoutChild(createElement(SidebarConsumer));
 
       expect(html).toContain(`data-testid="app-sidebar" data-state="${state}"`);
       expect(html).toContain(

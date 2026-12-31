@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, test, vi } from "vitest";
 
@@ -35,6 +33,7 @@ import {
   isInspectorAgent,
 } from "@/lib/agents/command-center";
 import { withCommanderScope } from "@/lib/agents/commander-scope";
+import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";
 
 const ADMIN = process.env.ZOOKA_TEST_PG_ADMIN;
 const RUNTIME = process.env.ZOOKA_TEST_PG_RUNTIME;
@@ -46,49 +45,6 @@ const EXISTING = "6aaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
 let admin: ReturnType<typeof postgres>;
 
-async function applyMigrations() {
-  const files = [
-    "0027_agent_command_center.sql",
-    "pending/0028_agent_tenant_scope.sql",
-    "pending/0030_agent_rls_policies.sql",
-    "pending/0031_tenant_runtime_role.sql",
-    "pending/0033_decision_audit_uniqueness.sql",
-    "pending/0038_schedule_and_agent_model.sql",
-    "pending/0039_launch_plan.sql",
-    "pending/0040_agent_tools_and_instructions.sql",
-    "pending/0041_workspace_projects.sql",
-    "pending/0034_agent_execution.sql",
-    "pending/0070_agent_permissions.sql",
-    "pending/0058_runtime_grants_repair.sql",
-  ];
-  for (const name of files) {
-    const body = readFileSync(
-      join(process.cwd(), "lib/db/migrations", name),
-      "utf8"
-    );
-    for (const part of body.split("--> statement-breakpoint")) {
-      const statement = part.trim();
-      if (!statement) {
-        continue;
-      }
-      if (
-        /REVOKE\s+ALL\s+ON\s+ALL\s+TABLES\s+IN\s+SCHEMA\s+public/i.test(
-          statement
-        )
-      ) {
-        continue;
-      }
-      try {
-        await admin.unsafe(statement);
-      } catch (error) {
-        if (!/already exists|does not exist/i.test((error as Error).message)) {
-          throw error;
-        }
-      }
-    }
-  }
-}
-
 const rowBySlug = async (org: string, slug: string) =>
   admin`select id, status, "allowedTools" from "AgentIdentity" where "organizationId" = ${org} and slug = ${slug}`;
 
@@ -98,7 +54,8 @@ describe.skipIf(!ready)("full platform audit agent on real PostgreSQL", () => {
     process.env.DATABASE_URL_TENANT = RUNTIME as string;
     admin = postgres(ADMIN as string, { max: 1 });
     await admin.unsafe("select pg_advisory_lock(727272)");
-    await applyMigrations();
+    // Use the CI migration ladder as built; replaying old files would undo later grants.
+    await assertNativeFixtureIntegrity(admin);
     await admin`delete from "AgentTask" where "organizationId" in (${ORG_A}, ${ORG_B})`;
     await admin`delete from "AgentIdentity" where "organizationId" in (${ORG_A}, ${ORG_B})`;
     await admin`insert into "AgentIdentity" (id, slug, "displayName", role, "keyHash", "organizationId", "allowedTools")

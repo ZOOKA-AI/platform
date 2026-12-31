@@ -15,6 +15,7 @@ import {
 import {
   costUsd,
   gatewayDeniedModelIds,
+  QWEN_GATEWAY_MODEL_ID,
   registryModel,
 } from "@/lib/ai/routing/registry";
 import {
@@ -179,6 +180,7 @@ describe("gateway credit is computed from a real answer, never declared", () => 
     resetGatewayCredit();
     expect(await refreshGatewayCredit(async () => undefined)).toBe("active");
     expect(gatewayDeniedModelIds()).toEqual([
+      QWEN_GATEWAY_MODEL_ID,
       "openai/gpt-6-luna",
       "openai/gpt-6.1-terra",
       "openai/gpt-6.2-sol",

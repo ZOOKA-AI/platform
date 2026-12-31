@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import {
   isTiktokConfigured,
   tiktokRedirectUri,
@@ -15,8 +14,8 @@ import {
  * Read-only view of the caller's own TikTok connection.
  * Tokens never appear in a response: only the account they belong to.
  */
-async function GETImpl() {
-  const context = await getWorkspaceContext();
+export async function GET() {
+  const context = await requireWorkspaceRole("member");
   if (!context || context.user.type !== "regular") {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
@@ -29,13 +28,14 @@ async function GETImpl() {
     context.user.id,
     10
   );
-  return NextResponse.json({
-    configured: isTiktokConfigured() && isTiktokStorageKeyPresent(),
-    redirectUri: tiktokRedirectUri(),
-    connection: view,
-    uploads,
-    scope: "user",
-  });
+  return NextResponse.json(
+    {
+      configured: isTiktokConfigured() && isTiktokStorageKeyPresent(),
+      redirectUri: tiktokRedirectUri(),
+      connection: view,
+      uploads,
+      scope: "user",
+    },
+    { headers: { "cache-control": "no-store" } }
+  );
 }
-
-export const GET = withRequestTenantHandler(GETImpl);

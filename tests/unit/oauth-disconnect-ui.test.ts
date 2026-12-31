@@ -28,6 +28,7 @@ afterEach(async () => {
 it.each(["ar", "en"] as const)(
   "shows a changed connection after conflict and never repeats the deletion (%s)",
   async (lang) => {
+    const displayedOrganizationId = "00000000-0000-4000-8000-000000000003";
     request
       .mockResolvedValueOnce(
         Response.json({
@@ -53,6 +54,7 @@ it.each(["ar", "en"] as const)(
         provider: "vercel",
         label: "Vercel",
         canManage: true,
+        displayedOrganizationId,
         tokenHint: "",
       })
     );
@@ -68,6 +70,11 @@ it.each(["ar", "en"] as const)(
       ["/api/integrations/vercel?credential=workspace", "DELETE"],
       ["/api/integrations/vercel", "GET"],
     ]);
+    expect(
+      new Headers(request.mock.calls[1]?.[1]?.headers).get(
+        "x-displayed-organization-id"
+      )
+    ).toBe(displayedOrganizationId);
     expect(refresh).toHaveBeenCalledOnce();
     expect(root.container.textContent).toContain("new-account");
     expect(root.container.textContent).not.toContain("previous-connection");

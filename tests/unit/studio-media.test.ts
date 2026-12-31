@@ -131,6 +131,17 @@ describe("what a browser may hand the studio", () => {
     );
   });
 
+  test("WebM clips from the browser recorder follow the video size limit", () => {
+    assert.deepEqual(
+      acceptUpload({ mimeType: "video/webm;codecs=vp8", bytes: 1000 }),
+      { kind: "video", ext: ".webm", mimeType: "video/webm" }
+    );
+    assert.throws(
+      () => acceptUpload({ mimeType: "video/webm", bytes: 300 * 1024 * 1024 }),
+      { code: "file_too_large" }
+    );
+  });
+
   test("an unknown type is refused, so a renamed file cannot pose as media", () => {
     for (const mimeType of [
       "application/x-msdownload",

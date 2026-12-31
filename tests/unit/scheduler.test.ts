@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, test, vi } from "vitest";
+import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";
 import { createGateQueueDatabase, inQueueGate } from "./queue-disposable-pg";
 
 /**
@@ -21,22 +22,40 @@ vi.mock("@/lib/evolution/daily-trigger", () => ({
   findPreviousPendingEvolution: async () => [],
 }));
 vi.mock("@/lib/ops/owner-alerts", () => ({
+  checkStaleApprovals: async () => ({ status: "ok", count: 0 }),
   checkStuckTasks: async () => null,
 }));
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
-vi.mock("@/lib/db/queries", () => ({
-  get db() {
-    throw new Error(
-      "shared connection used: the request escaped its tenant scope"
-    );
-  },
-}));
+vi.mock("@/lib/db/queries", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/db/queries")>();
+  const { commanderActiveDb } = await import("@/lib/db/tenant-context");
+  return {
+    getWorkspaceBilling: async () => nativeTaskBilling(),
+    reserveWorkspaceUsage: actual.reserveWorkspaceUsage,
+    settleWorkspaceUsageReservation: actual.settleWorkspaceUsageReservation,
+    get db() {
+      const scoped = commanderActiveDb();
+      if (scoped) {
+        return scoped;
+      }
+      throw new Error(
+        "shared connection used: the request escaped its tenant scope"
+      );
+    },
+  };
+});
 
 import { createTask } from "@/lib/agents/command-center";
-import { withCommanderScope } from "@/lib/agents/commander-scope";
+import { withCommanderScope as realCommanderScope } from "@/lib/agents/commander-scope";
 import { argumentsFromText, runScheduler } from "@/lib/agents/scheduler";
 import { declaredTaskPayload, toolPayloadFor } from "@/lib/agents/tool-payload";
 import { WORKER_TOOLS } from "@/lib/agents/worker";
+import {
+  nativeTaskBilling,
+  nativeTaskUser,
+  seedNativePersonalToken,
+  seedNativeTaskActors,
+} from "../helpers/native-task-actors";
 
 const ADMIN = process.env.ZOOKA_TEST_PG_ADMIN;
 const RUNTIME = process.env.ZOOKA_TEST_PG_RUNTIME;
@@ -44,6 +63,14 @@ const ready = Boolean(ADMIN && RUNTIME);
 
 const ORG_A = "11111111-1111-4111-8111-111111111111";
 const ORG_B = "22222222-2222-4222-8222-222222222222";
+function withCommanderScope<T>(organizationId: string, work: () => Promise<T>) {
+  return realCommanderScope(
+    organizationId,
+    work,
+    nativeTaskUser(organizationId)
+  );
+}
+
 const AGENT_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const AGENT_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const LOCK_KEY = 8_135_713;
@@ -108,6 +135,7 @@ describe("skill arguments in task text", () => {
 });
 
 let admin: ReturnType<typeof postgres>;
+let fixtureReady = false;
 
 const okFetch = (async (url: string) => {
   if (
@@ -133,8 +161,17 @@ const okFetch = (async (url: string) => {
   return new Response("{}", { status: 404 });
 }) as unknown as typeof fetch;
 
-async function queue(organizationId: string, count: number) {
+async function queue(
+  organizationId: string,
+  count: number,
+  payload: Record<string, unknown> = {
+    tool: "github_repo_inspect",
+    repo: "zooka-ai/chatbot",
+  }
+) {
   const ids: string[] = [];
+  await seedNativeTaskActors(admin, [organizationId]);
+  await seedNativePersonalToken(admin, organizationId);
   for (let i = 0; i < count; i += 1) {
     const task = await withCommanderScope(organizationId, () =>
       createTask({
@@ -142,6 +179,8 @@ async function queue(organizationId: string, count: number) {
         title: `t${i}`,
         instruction: "inspect",
         createdBy: "owner",
+        actorUserId: nativeTaskUser(organizationId),
+        payload,
       })
     );
     ids.push(task.id);
@@ -153,6 +192,7 @@ describe.skipIf(!ready)("scheduler", () => {
   beforeAll(async () => {
     process.env.TENANT_RLS_ENABLED = "on";
     process.env.DATABASE_URL_TENANT = RUNTIME as string;
+    process.env.DATABASE_URL_SERVICE = ADMIN as string;
     // Local development server only; the guard in platform-client refuses
     // production hosts outright.
     process.env.DATABASE_URL_PLATFORM = ADMIN as string;
@@ -161,61 +201,42 @@ describe.skipIf(!ready)("scheduler", () => {
     process.env.WORKER_GITHUB_ALLOWED_REPOS = "zooka-ai/chatbot";
     process.env.TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
 
-    admin = postgres(ADMIN as string, { max: 2 });
+    admin = postgres(ADMIN as string, { max: 1 });
     await admin.unsafe("select pg_advisory_lock(727272)");
 
-    for (const name of [
-      "0027_agent_command_center.sql",
-      "pending/0028_agent_tenant_scope.sql",
-      "pending/0030_agent_rls_policies.sql",
-      "pending/0031_tenant_runtime_role.sql",
-      "pending/0033_decision_audit_uniqueness.sql",
-      "pending/0038_schedule_and_agent_model.sql",
-      "pending/0039_launch_plan.sql",
-      "pending/0040_agent_tools_and_instructions.sql",
-      "pending/0041_workspace_projects.sql",
-      "pending/0034_agent_execution.sql",
-      "pending/0035_worker_lease_and_scheduler.sql",
-    ]) {
-      const body = readFileSync(
-        join(process.cwd(), "lib/db/migrations", name),
-        "utf8"
-      );
-      for (const part of body.split("--> statement-breakpoint")) {
-        const statement = part.trim();
-        if (!statement) {
-          continue;
-        }
-        try {
-          await admin.unsafe(statement);
-        } catch (error) {
-          if (
-            !/already exists|does not exist|skipping/i.test(
-              (error as Error).message
-            )
-          ) {
-            throw error;
-          }
-        }
-      }
-    }
-
+    await assertNativeFixtureIntegrity(admin);
+    fixtureReady = true;
     await admin`delete from "SchedulerRun"`;
     await admin`delete from "AgentExecution"`;
     await admin`delete from "AgentDecision"`;
     await admin`delete from "AgentApproval"`;
     await admin`delete from "AgentTask"`;
     await admin`delete from "AgentIdentity"`;
+    await seedNativeTaskActors(admin, [ORG_A, ORG_B]);
+    await admin`delete from personal_integration_connection where organization_id in (${ORG_A}, ${ORG_B})`;
+    await seedNativePersonalToken(admin, ORG_A);
+    await seedNativePersonalToken(admin, ORG_B);
+
     await admin`insert into "AgentIdentity" (id, slug, "displayName", role, "keyHash", "organizationId")
                 values (${AGENT_A},'a-agent','A','worker','ha',${ORG_A}),
                        (${AGENT_B},'b-agent','B','worker','hb',${ORG_B})`;
   }, 120_000);
 
   afterAll(async () => {
-    await admin
-      .unsafe("select pg_advisory_unlock(727272)")
-      .catch(() => undefined);
-    await admin?.end({ timeout: 5 });
+    if (!admin) {
+      return;
+    }
+    try {
+      if (fixtureReady) {
+        // The self-host worker scans every workspace on this server.
+        await admin`delete from "AgentExecution" where "organizationId" in (${ORG_A}, ${ORG_B})`;
+        await admin`delete from "AgentApproval" where "organizationId" in (${ORG_A}, ${ORG_B})`;
+        await admin`delete from "AgentTask" where "organizationId" in (${ORG_A}, ${ORG_B})`;
+      }
+    } finally {
+      await admin.unsafe("select pg_advisory_unlock(727272)");
+      await admin.end({ timeout: 5 });
+    }
   }, 30_000);
 
   test("a second scheduler cannot run while the first holds the lock", async () => {
@@ -855,7 +876,7 @@ describe.skipIf(!ready)("scheduler", () => {
   test("an unauthorised tool is refused for every task and the pass still finishes", async () => {
     await admin`delete from "AgentExecution"`;
     await admin`delete from "AgentTask"`;
-    await queue(ORG_A, 1);
+    await queue(ORG_A, 1, { tool: "sql_execute" });
     const result = await runScheduler({
       batchSize: 2,
       globalLimit: 2,
@@ -878,6 +899,11 @@ describe.skipIf(!ready)("scheduler", () => {
       await admin`delete from "AgentDecision"`;
       await admin`delete from "AgentApproval"`;
       await admin`delete from "AgentTask"`;
+      const scheduleId = randomUUID();
+      await admin`insert into "AgentSchedule"
+        (id, "organizationId", "actorUserId", title, instruction, tool, "cronExpression", "nextRunAt")
+        values (${scheduleId}, ${ORG_A}, ${nativeTaskUser(ORG_A)},
+          'due schedule', 'inspect', 'workspace_readiness_inspect', '0 * * * *', now() - interval '2 minutes')`;
       const schedules = await import("@/lib/agents/schedule");
       const materialise = vi.spyOn(schedules, "materialiseDueSchedules");
       if (failure) {
@@ -894,7 +920,7 @@ describe.skipIf(!ready)("scheduler", () => {
           ...(await queue(ORG_A, 8)),
           ...(await queue(ORG_B, 8)),
         ];
-        await admin`update "AgentTask" set payload = '{"repo":"zooka-ai/chatbot"}', "createdAt" = now() - interval '15 minutes'`;
+        await admin`update "AgentTask" set "createdAt" = now() - interval '15 minutes'`;
         const observed = new Set<string>();
         const config = {
           batchSize: 1,
@@ -911,6 +937,12 @@ describe.skipIf(!ready)("scheduler", () => {
           observed.add(id);
         }
         assert.equal((await runScheduler(config)).attempted, 0);
+        assert.equal(
+          materialise.mock.calls.filter(
+            ([args]) => args?.scheduleId === scheduleId
+          ).length,
+          17
+        );
         const rows = await admin`select t.id,t.status,count(e.id)::int n,
         count(e.id) filter (where e."organizationId"=t."organizationId" and e.status='succeeded')::int ok
         from "AgentTask" t left join "AgentExecution" e on e."taskId"=t.id group by t.id`;
@@ -934,6 +966,7 @@ describe.skipIf(!ready)("scheduler", () => {
         }
       } finally {
         materialise.mockRestore();
+        await admin`delete from "AgentSchedule" where id=${scheduleId}`;
       }
     },
     90_000

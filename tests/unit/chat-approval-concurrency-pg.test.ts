@@ -79,11 +79,16 @@ test("concurrent agent approvals admit one tool and retain one usage unit", {
     );
     const read = () =>
       runInTenantTransaction(owner, () =>
-        getMessagesByChatId({ id: chatId, organizationId })
+        getMessagesByChatId({ id: chatId, organizationId, viewerId: userId })
       );
     const snapshot = await read();
     const latest = await runInTenantTransaction(owner, () =>
-      getMessagesByChatId({ id: chatId, organizationId, latestOnly: true })
+      getMessagesByChatId({
+        id: chatId,
+        organizationId,
+        viewerId: userId,
+        latestOnly: true,
+      })
     );
     expect(latest).toHaveLength(1);
     expect(latest[0].id).toBe(messageId);

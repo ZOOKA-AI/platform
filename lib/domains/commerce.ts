@@ -127,7 +127,9 @@ export async function order(
     return reply("REVIEW_OFFER", 409);
   }
   const runDb = integrationDbPhases({ organizationId: org, userId: owner });
-  const stored = await runDb(() => getIntegrationTokens(org, "namecheap"));
+  const stored = await runDb(() =>
+    getIntegrationTokens(org, "namecheap", owner)
+  );
   if (!stored?.accessToken) {
     return reply("CONNECT_NAMECHEAP", 409);
   }

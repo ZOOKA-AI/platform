@@ -16,10 +16,12 @@ import {
   openAIToolHistory,
   toolFreeGptOssHistory,
 } from "./openai-tool-history";
+import { billingRefusalError, isBillingRefusal } from "./provider-billing";
 import {
   CREDIT_PROBE_MODEL,
   type GatewayCreditProbe,
 } from "./routing/gateway-credit";
+import { assertQwenGatewayAccess } from "./routing/registry";
 
 const THINKING_SUFFIX_REGEX = /-thinking$/;
 
@@ -399,17 +401,21 @@ export function restrictedModelFallbackMiddleware(
     const signal = params.abortSignal as AbortSignal | undefined;
     // A cancelled or timed-out request never starts another model: the deadline and the cost
     // limit both depend on the chain stopping the moment the caller gave up.
-    const stopped = (error: unknown) =>
-      Boolean(signal?.aborted) || isAbortError(error);
+    const stopIfTerminal = (error: unknown) => {
+      if (signal?.aborted || isAbortError(error)) {
+        throw error;
+      }
+      if (isBillingRefusal(error)) {
+        throw billingRefusalError();
+      }
+    };
     let error: unknown;
     try {
       return await first();
     } catch (caught) {
       error = caught;
     }
-    if (stopped(error)) {
-      throw error;
-    }
+    stopIfTerminal(error);
     const prompt = params.prompt as Parameters<typeof dropAllReasoning>[0];
     if (isHistoryShapeError(error) && Array.isArray(prompt)) {
       // One retry on the same model with a history every provider accepts.
@@ -425,9 +431,7 @@ export function restrictedModelFallbackMiddleware(
       } catch (caught) {
         error = caught;
       }
-      if (stopped(error)) {
-        throw error;
-      }
+      stopIfTerminal(error);
     }
     if (!switchable(error)) {
       throw error;
@@ -459,18 +463,13 @@ export function restrictedModelFallbackMiddleware(
           ),
         } as never);
       } catch (caught) {
-        // Keep going down the chain; a provider that is not configured here fails on its own.
+        stopIfTerminal(caught);
         console.warn("Fallback model also failed", {
           model: next.id,
           mode,
           reason: fallbackReason(caught),
         });
         last = caught;
-        // A cancellation stops the chain. Any other failure moves on: a rejected request
-        // costs nothing, and the next provider may accept what this one refused.
-        if (stopped(caught)) {
-          throw caught;
-        }
       }
     }
     throw last;
@@ -595,6 +594,7 @@ export function getLanguageModel(
   modelId: string,
   hooks: LanguageModelHooks = {}
 ) {
+  assertQwenGatewayAccess(modelId);
   if (
     hooks.admittedModels &&
     !(hooks.admittedModels.includes(modelId) && canServeExactModel(modelId))

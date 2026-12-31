@@ -124,6 +124,8 @@ export interface RunActionInput {
   projectId?: string;
   projectName?: string;
   createdBy?: string;
+  /** Authenticated route identity, never action inputs. */
+  actorUserId?: string | null;
 }
 
 export type RunActionResult =
@@ -218,6 +220,7 @@ export async function runAction(
     organizationId: input.organizationId,
     projectId: project.id,
     limit: 20,
+    viewerUserId: input.actorUserId ?? null,
   });
   const duplicate = recent.find((row) => {
     const stored = row.payload as {
@@ -225,6 +228,9 @@ export async function runAction(
       inputs?: unknown;
     } | null;
     if (!stored || stored.actionId !== template.id) {
+      return false;
+    }
+    if (!input.actorUserId || row.actorUserId !== input.actorUserId) {
       return false;
     }
     if (JSON.stringify(stored.inputs ?? {}) !== JSON.stringify(parsed.inputs)) {
@@ -256,6 +262,7 @@ export async function runAction(
 
   const task = await createTask({
     organizationId: input.organizationId,
+    actorUserId: input.actorUserId ?? null,
     title: `${template.title.en}: ${project.name}`.slice(0, 200),
     instruction: [
       `Action ${template.id} v${template.version} (catalog v${ACTION_CATALOG_VERSION}).`,

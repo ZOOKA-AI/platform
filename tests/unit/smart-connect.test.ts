@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth/workspace", () => ({
   requireWorkspaceRole: async (role: string) => {
-    if (role !== "admin") {
+    if (!["member", "admin", "owner"].includes(role)) {
       return null;
     }
     return {
@@ -16,6 +16,10 @@ vi.mock("@/lib/auth/workspace", () => ({
 }));
 vi.mock("@/lib/db/request-tenant", () => ({
   withRequestTenantHandler: (handler: unknown) => handler,
+}));
+vi.mock("@/lib/db/tenant-client", () => ({
+  runInTenantPhase: async (_actor: unknown, work: () => Promise<unknown>) =>
+    work(),
 }));
 vi.mock("@/lib/saas/entitlements", () => ({
   getWorkspaceEntitlements: async () => ({
@@ -43,10 +47,10 @@ describe("Smart Connect picks the way to connect from what the platform implemen
     expect(plan.method).toBe("oauth");
     expect(plan.needsPastedSecret).toBe(false);
     expect(plan.connectUrl).toBe(
-      "/api/integrations/google-drive/connect?returnTo=%2Fchat%2Fabc-123"
+      "/api/integrations/google-drive/connect?returnTo=%2Fchat%2Fabc-123&product=gmail"
     );
     expect(plan.readOnlyConnectUrl).toBe(
-      "/api/integrations/google-drive/connect?returnTo=%2Fchat%2Fabc-123&access=read"
+      "/api/integrations/google-drive/connect?returnTo=%2Fchat%2Fabc-123&product=gmail&access=read"
     );
     const writes = plan.scopes
       .filter((line) => line.write)
@@ -83,7 +87,12 @@ describe("Smart Connect picks the way to connect from what the platform implemen
 
   it("n8n is a webhook connection, Ryze is MCP, key providers are API keys", () => {
     expect(connectPlanFor("n8n").method).toBe("webhook");
-    expect(connectPlanFor("n8n").connectUrl).toBe("/settings/integrations#n8n");
+    expect(connectPlanFor("n8n").connectUrl).toBe(
+      "/settings/integrations?advanced=n8n#connector-settings"
+    );
+    expect(connectPlanFor("n8n", "/chat/abc-123").connectUrl).toBe(
+      "/settings/integrations?advanced=n8n&returnTo=%2Fchat%2Fabc-123#connector-settings"
+    );
     expect(connectPlanFor("ryze").method).toBe("mcp");
     expect(connectPlanFor("cloudflare").method).toBe("api_key");
     expect(connectPlanFor("cloudflare").needsPastedSecret).toBe(true);
@@ -111,11 +120,15 @@ describe("Smart Connect picks the way to connect from what the platform implemen
     );
   });
 
-  it("requests only Drive and Gmail read scopes on redirect", async () => {
+  it("requests only the selected Google product's read scope on redirect", async () => {
     const { GET } = await import(
       "@/app/api/integrations/google-drive/connect/route"
     );
     const origin = "https://workspace.example.invalid";
+    const expected: Record<string, string> = {
+      gmail: "https://www.googleapis.com/auth/gmail.readonly",
+      google_drive: "https://www.googleapis.com/auth/drive.readonly",
+    };
     for (const provider of ["gmail", "google_drive"]) {
       const plan = connectPlanFor(provider, "/chat/abc-123");
       if (!plan.readOnlyConnectUrl) {
@@ -127,7 +140,7 @@ describe("Smart Connect picks the way to connect from what the platform implemen
       const consent = new URL(response.headers.get("location") ?? "");
       expect(consent.origin).toBe("https://accounts.google.com");
       expect(consent.searchParams.getAll("scope")).toEqual([
-        "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/gmail.readonly",
+        expected[provider],
       ]);
       expect(consent.searchParams.get("include_granted_scopes")).toBe("false");
       link.searchParams.append("access", "full");
@@ -194,19 +207,40 @@ describe("the request in progress survives the consent screen", () => {
     );
   });
 
+  it("matches a combined Google grant to its pending product, and preserves a task outside a single grant", () => {
+    fakeWindow();
+    pending.rememberLastUserMessage("calendar-chat", "read my calendar");
+    pending.savePendingTask("calendar-chat", "google_calendar", 1000);
+    expect(
+      pending.takePendingTask("calendar-chat", "gmail", 2000, ["gmail"])
+    ).toBeNull();
+    expect(
+      pending.takePendingTask("calendar-chat", "google_drive", 2000, [
+        "google_drive",
+      ])
+    ).toBeNull();
+    expect(
+      pending.takePendingTask("calendar-chat", "gmail", 2000, [
+        "gmail",
+        "google_calendar",
+      ])?.requestedProvider
+    ).toBe("google_calendar");
+  });
+
   it("expires after 30 minutes, and can be put back after a failed check", () => {
     fakeWindow();
+    const now = Date.now();
     pending.rememberLastUserMessage("chat-3", "list repos");
-    const task = pending.savePendingTask("chat-3", "github", 0);
+    const task = pending.savePendingTask("chat-3", "github", now);
     expect(
       pending.takePendingTask(
         "chat-3",
         "github",
-        pending.PENDING_TASK_MAX_AGE_MS + 1
+        now + pending.PENDING_TASK_MAX_AGE_MS + 1
       )
     ).toBeNull();
     pending.restorePendingTask(task as NonNullable<typeof task>);
-    expect(pending.takePendingTask("chat-3", "github", 10)?.text).toBe(
+    expect(pending.takePendingTask("chat-3", "github", now + 10)?.text).toBe(
       "list repos"
     );
   });
@@ -218,11 +252,11 @@ describe("the request in progress survives the consent screen", () => {
       chat.indexOf('const urlQuery = searchParams.get("query");')
     );
     expect(block).toMatch(/searchParams\.get\("connected"\)/);
-    expect(block).toContain("checkReturningConnection(id, connected");
+    expect(block).toMatch(/checkReturningConnection\(\s*id,\s*connected/);
     expect(block).toMatch(
       /if \(verified\) \{[\s\S]*sendMessage\(\{\s*role: "user",\s*parts: \[\{ type: "text", text: task\.text \}\],?\s*\}\)/
     );
-    expect(chat).toMatch(/rememberLastUserMessage\(id, sentText\)/);
+    expect(chat).toMatch(/rememberLastUserMessage\(id, sentText/);
   });
 
   it("Smart Connect and tool-card reconnect links both keep the request before leaving", () => {
@@ -230,7 +264,7 @@ describe("the request in progress survives the consent screen", () => {
       /if \(chatId\)\s*\{\s*savePendingTask\(chatId, plan\.providerId\);\s*\}\s*window\.location\.assign\(url\);/
     );
     expect(read("components/agent/tool-execution-card.tsx")).toMatch(
-      /onClick=\{\(\) => keepRequestForReturn\(reconnect, part\.output\)\}/
+      /keepRequestForReturn\(reconnect\.returnTo, reconnect\.provider\)/
     );
   });
 });
@@ -257,10 +291,10 @@ describe("Smart Connect never shows a stored credential as working", () => {
     expect(center).toMatch(
       /if \(plan\.method === "oauth"\) \{\s*setConsent\(plan\);/
     );
-    expect(center).toMatch(/consent\.readOnlyConnectUrl &&/);
+    expect(center).toMatch(/consent\.readOnlyConnectUrl \?/);
   });
 
-  it("offers only needed permissions when one or more Google services require reconnect", () => {
+  it("explains the actual Calendar grant and offers read-only when it covers the task", () => {
     const settings = read("app/(chat)/settings/integrations/page.tsx");
     expect(settings).toContain(
       "One or more Google services need to reconnect."
@@ -286,10 +320,11 @@ describe("Smart Connect never shows a stored credential as working", () => {
       /if \(plan\.action === "consent"\) \{\s*go\(plan, plan\.connectUrl\);/
     );
     const googleDisclosure = center.indexOf(
-      'if (plan.action === "consent" && googleWorkspaceAccess(plan.connectUrl))'
+      "if (googleConsentPlan(plan, plan.connectUrl)) {"
     );
     const directHandoff = center.indexOf('if (plan.action === "consent")');
     expect(googleDisclosure).toBeGreaterThanOrEqual(0);
+    expect(directHandoff).toBeGreaterThan(googleDisclosure);
     expect(center.slice(googleDisclosure, directHandoff)).toMatch(
       /setConsent\(plan\);\s*return;/
     );

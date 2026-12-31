@@ -21,8 +21,10 @@ import {
 import {
   type IntegrationDbPhase,
   inCurrentIntegrationScope,
+  integrationActor,
   integrationDbPhases,
 } from "@/lib/integrations/db-phase";
+import { getLiveIntegrationStatus } from "@/lib/integrations/live-status";
 import { getPlaybook } from "@/lib/integrations/playbooks";
 import { INTEGRATION_PROVIDERS } from "@/lib/integrations/providers";
 import { connectorSettingsHref } from "@/lib/integrations/settings-link";
@@ -107,8 +109,17 @@ export async function listVercelProjectsFor(
   fetchImpl: typeof fetch = fetch,
   runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ) {
+  const actor = integrationActor(runDb, organizationId);
+  if (!actor) {
+    return {
+      ok: false,
+      providerId: "vercel",
+      code: "not_connected",
+      error: "Connect your own Vercel account first.",
+    };
+  }
   const resolved = await runDb(() =>
-    resolveWorkspaceCredential(organizationId, "vercel")
+    resolveWorkspaceCredential(organizationId, "vercel", actor.userId)
   );
   if (!resolved.ok) {
     return {
@@ -186,11 +197,17 @@ export function createConnectorTools(
       inputSchema: z.object({}),
       execute: async () => {
         const rows = buildIntegrationMatrix();
+        const status = await getLiveIntegrationStatus(organizationId, {
+          runDb,
+        });
         return {
           totals: matrixTotals(rows),
           note: "authenticationVerified and readOperationsVerified stay false here on purpose; run testConnectorConnection for a real proof.",
           rows: rows.map((row) => ({
             providerId: row.providerId,
+            connected: status.connected.has(row.providerId),
+            needsReconnect: status.needsReconnect.has(row.providerId),
+            connectUrl: reauthorizationUrl(row.providerId, returnTo),
             name: row.name,
             nameAr: row.nameAr,
             catalogStatus: row.catalogStatus,
@@ -325,7 +342,7 @@ export function createConnectorTools(
             ? "testConnectorConnection"
             : null,
         };
-        const connectUrl = connectorSettingsHref(resolved);
+        const connectUrl = connectorSettingsHref(resolved, returnTo);
 
         if (spec) {
           return {

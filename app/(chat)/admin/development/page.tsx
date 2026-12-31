@@ -9,7 +9,7 @@ export default async function DevelopmentPage() {
   if (!admin) {
     return <AdminDenied />;
   }
-  const data = await getDevelopment(admin.organizationId);
+  const data = await getDevelopment(admin.organizationId, admin.userId);
   const lang = admin.lang;
 
   return (

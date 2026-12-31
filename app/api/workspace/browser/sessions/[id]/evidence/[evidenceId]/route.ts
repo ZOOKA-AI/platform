@@ -1,5 +1,4 @@
 import { readFile } from "node:fs/promises";
-
 import {
   callerOrganizationId,
   json,
@@ -7,7 +6,7 @@ import {
   unauthorized,
 } from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
-import { listEvidence } from "@/lib/browser/sessions";
+import { getSession, listEvidence } from "@/lib/browser/sessions";
 
 /**
  * A stored screenshot, served only to its own workspace.
@@ -28,7 +27,11 @@ async function GETHandler(
   const organizationId = callerOrganizationId(caller);
   const { id, evidenceId } = await context.params;
 
-  const rows = await listEvidence(organizationId, id, 100);
+  const session = await getSession(organizationId, id, caller.userId);
+  if (!session) {
+    return json({ error: "not_found" }, 404);
+  }
+  const rows = await listEvidence(organizationId, id, caller.userId, 100);
   const row = rows.find((candidate) => candidate.id === evidenceId);
   if (!row) {
     return json({ error: "not_found" }, 404);
@@ -40,7 +43,7 @@ async function GETHandler(
       status: 200,
       headers: {
         "content-type": "image/png",
-        "cache-control": "private, max-age=60",
+        "cache-control": "private, no-store",
       },
     });
   } catch {

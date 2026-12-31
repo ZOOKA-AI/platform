@@ -7,6 +7,7 @@ import { useBilling } from "@/components/billing-provider";
 import { useSidebar } from "@/components/ui/sidebar";
 import {
   isWorkspaceNavigationPath,
+  normalizeWorkspaceNavigationPath,
   primaryNavigationCenters,
   type WorkspaceNavigationRole,
 } from "@/lib/navigation";
@@ -26,7 +27,7 @@ export function MobileBottomNav({
   isPlatformAdmin: boolean;
   role?: WorkspaceNavigationRole;
 }) {
-  const pathname = usePathname() ?? "/";
+  const pathname = normalizeWorkspaceNavigationPath(usePathname() ?? "/");
   const { lang } = useBilling();
   const { setOpenMobile } = useSidebar();
   const ar = lang === "ar";

@@ -15,6 +15,7 @@ const { h } = vi.hoisted(() => ({
     hasScope: vi.fn(),
     requestApproval: vi.fn(),
     createTask: vi.fn(),
+    getTask: vi.fn(),
     listTasks: vi.fn(),
     commandCenterStatus: vi.fn(),
     recentAgentActivity: vi.fn(),
@@ -32,6 +33,7 @@ vi.mock("@/lib/agents/command-center", () => ({
   hasScope: h.hasScope,
   requestApproval: h.requestApproval,
   createTask: h.createTask,
+  getTask: h.getTask,
   listTasks: h.listTasks,
   commandCenterStatus: h.commandCenterStatus,
   recentAgentActivity: h.recentAgentActivity,
@@ -124,7 +126,12 @@ test("only an owner or admin may enqueue work", async () => {
   h.isEmergencyStopped.mockResolvedValueOnce(false);
   h.createTask.mockResolvedValue({ id: "task-created" });
   const created = await tasksPOST(
-    req({ title: "do", instruction: "something", priority: "high" })
+    req({
+      title: "do",
+      instruction: "something",
+      priority: "high",
+      displayedOrganizationId: owner.organizationId,
+    })
   );
   assert.deepEqual(h.isEmergencyStopped.mock.calls, [[owner.organizationId]]);
   assert.equal(created.status, 201);
@@ -171,6 +178,7 @@ test("an approval request needs a reason and lands pending the owner", async () 
   assert.equal(noReason.status, 400);
   assert.equal((await noReason.json()).reason, "reason_required");
 
+  h.getTask.mockResolvedValue({ id: "3f1c2b4a-5d6e-4f70-8a91-0b2c3d4e5f60" });
   h.requestApproval.mockResolvedValue({ id: "approval-1", status: "pending" });
   const ok = await approvalPOST(
     req({
@@ -183,7 +191,46 @@ test("an approval request needs a reason and lands pending the owner", async () 
   assert.equal(body.status, "pending_owner_decision");
   assert.equal(body.approval.id, "approval-1");
   assert.equal(
+    h.getTask.mock.calls[0][0].viewerUserId,
+    null,
+    "an agent key may request approval only for visible operational tasks"
+  );
+  assert.equal(
     h.requestApproval.mock.calls[0][1].taskId,
     "3f1c2b4a-5d6e-4f70-8a91-0b2c3d4e5f60"
   );
+});
+
+test("an agent key cannot request approval for another person's task", async () => {
+  h.authenticateAgent.mockResolvedValue(agent);
+  h.hasScope.mockReturnValue(true);
+  h.getTask.mockResolvedValue(null);
+  const response = await approvalPOST(
+    req({
+      reason: "read account",
+      taskId: "3f1c2b4a-5d6e-4f70-8a91-0b2c3d4e5f60",
+    })
+  );
+  assert.equal(response.status, 404);
+  assert.equal(h.requestApproval.mock.calls.length, 0);
+});
+
+test("a task form must name the same workspace as the current owner session", async () => {
+  h.getWorkspaceContext.mockResolvedValue({
+    ...owner,
+    organizationId: "org-2",
+  });
+  h.isEmergencyStopped.mockResolvedValue(false);
+  for (const displayedOrganizationId of [undefined, "org-1"]) {
+    const response = await tasksPOST(
+      req({
+        title: "fixture",
+        instruction: "Synthetic local check",
+        displayedOrganizationId,
+      })
+    );
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).reason, "workspace_selection_changed");
+  }
+  assert.equal(h.createTask.mock.calls.length, 0);
 });

@@ -9,6 +9,7 @@ import { projectDocumentCreate } from "@/lib/agents/worker-tools/project-documen
 import { INTERNAL_WRITE_TOOLS } from "@/lib/agents/worker-types";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { runWithCommanderDb } from "@/lib/db/tenant-context";
+import { applyTaskActorFixture } from "../helpers/task-actor-schema";
 import { schema } from "./drizzle-fixture";
 
 vi.mock("server-only", () => ({}));
@@ -56,6 +57,7 @@ beforeEach(async () => {
   ]) {
     await apply(file);
   }
+  await applyTaskActorFixture(pg);
 });
 
 afterEach(async () => {

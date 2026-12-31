@@ -1,10 +1,13 @@
 import type { LucideIcon } from "lucide-react";
 import {
+  AudioLines,
   Bell,
   Bot,
+  Braces,
   BriefcaseBusiness,
   Cable,
   CalendarClock,
+  Clapperboard,
   CreditCard,
   FileText,
   Globe,
@@ -20,6 +23,7 @@ import {
   Tv,
   UserRound,
   Users,
+  Workflow,
 } from "lucide-react";
 
 type NavigationSection =
@@ -311,6 +315,52 @@ export const workspaceNavigation: NavigationItem[] = [
     workspaceAdminOnly: true,
   },
   {
+    id: "agent-browser-planner",
+    href: "/workspace/agent-browser-planner",
+    icon: Globe,
+    labelAr: "متصفح الوكيل وخطة العمل",
+    labelEn: "Agent browser and plan",
+    workspaceOnly: true,
+    section: "agents",
+  },
+  {
+    id: "live",
+    href: "/workspace/live",
+    icon: AudioLines,
+    labelAr: "الصوت والجلسات",
+    labelEn: "Voice and sessions",
+    workspaceOnly: true,
+    section: "chat",
+  },
+  {
+    id: "app-builder",
+    href: "/workspace/app-builder",
+    icon: Braces,
+    labelAr: "منشئ المواقع",
+    labelEn: "Web builder",
+    workspaceOnly: true,
+    section: "studio",
+  },
+  {
+    id: "video",
+    href: "/workspace/video",
+    icon: Clapperboard,
+    labelAr: "صناعة الفيديو",
+    labelEn: "Video editor",
+    workspaceOnly: true,
+    section: "studio",
+  },
+  {
+    id: "n8n-automation",
+    href: "/workspace/n8n-automation",
+    icon: Workflow,
+    labelAr: "خريطة أتمتة n8n",
+    labelEn: "n8n workflow map",
+    workspaceOnly: true,
+    section: "automation",
+    workspaceAdminOnly: true,
+  },
+  {
     id: "live-browser",
     href: "/workspace/live-browser",
     icon: Cable,
@@ -473,6 +523,15 @@ export const workspaceNavigation: NavigationItem[] = [
     section: "settings",
   },
   {
+    id: "changelog",
+    href: "/changelog",
+    icon: FileText,
+    labelAr: "ما الجديد",
+    labelEn: "What's new",
+    workspaceOnly: true,
+    section: "settings",
+  },
+  {
     id: "tv",
     href: "/tv",
     icon: Tv,
@@ -508,6 +567,23 @@ export function normalizeWorkspacePins(saved: unknown[]): string[] {
       )
     ),
   ];
+}
+
+/** Keep saved shortcuts when a legacy navigation item is consolidated. */
+export function normalizeWorkspaceNavigationIds(ids: string[]): string[] {
+  return [
+    ...new Set(
+      ids.map((id) => (id === "integrations-hub" ? "integrations" : id))
+    ),
+  ];
+}
+
+/** Match legacy integration routes to the same center without changing their URLs. */
+export function normalizeWorkspaceNavigationPath(pathname: string): string {
+  const legacy = "/workspace/integrations";
+  return pathname === legacy || pathname.startsWith(`${legacy}/`)
+    ? `/settings/integrations${pathname.slice(legacy.length)}`
+    : pathname;
 }
 
 export function workspaceNavigationFor(

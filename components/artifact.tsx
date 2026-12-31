@@ -67,6 +67,7 @@ export interface UIArtifact {
 function PureArtifact({
   addToolApprovalResponse,
   chatId,
+  lang = "ar",
   input,
   setInput,
   status,
@@ -87,6 +88,7 @@ function PureArtifact({
 }: {
   addToolApprovalResponse: UseChatHelpers<ChatMessage>["addToolApprovalResponse"];
   chatId: string;
+  lang?: "ar" | "en";
   input: string;
   setInput: Dispatch<SetStateAction<string>>;
   status: UseChatHelpers<ChatMessage>["status"];
@@ -440,6 +442,7 @@ function PureArtifact({
                   artifactStatus={artifact.status}
                   chatId={chatId}
                   isReadonly={isReadonly}
+                  lang={lang}
                   messages={messages}
                   regenerate={regenerate}
                   setMessages={setMessages}
@@ -734,7 +737,10 @@ function PureArtifact({
 }
 
 export const Artifact = memo(PureArtifact, (prevProps, nextProps) => {
-  if (prevProps.status !== nextProps.status) {
+  if (
+    prevProps.lang !== nextProps.lang ||
+    prevProps.status !== nextProps.status
+  ) {
     return false;
   }
   if (!equal(prevProps.votes, nextProps.votes)) {

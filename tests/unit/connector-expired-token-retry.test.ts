@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test, vi } from "vitest";
+import { connectorActorPhase } from "../support/connector-actor";
 
 /** A one-click connection's short-lived access token is renewed once, not reported as broken. */
 const { catalog, refresh } = vi.hoisted(() => ({
@@ -17,7 +18,27 @@ const { catalog, refresh } = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/integrations/catalog", () => catalog);
+vi.mock("@/lib/integrations/catalog", () => ({
+  ...catalog,
+  getIntegrationTokenBundle: async (
+    workspaceId: string,
+    providerId: string,
+    userId: string
+  ) => {
+    const tokens = await catalog.getIntegrationTokens(
+      workspaceId,
+      providerId,
+      userId
+    );
+    return tokens
+      ? {
+          tokens,
+          connectionId: "synthetic-connection",
+          encryptedTokens: "synthetic-ciphertext",
+        }
+      : null;
+  },
+}));
 vi.mock("@/lib/integrations/connectors/token-refresh", () => refresh);
 // The outbound guard's DNS check is covered elsewhere; here only the retry is under test.
 vi.mock("@/lib/studio/outbound-guard", () => ({
@@ -59,6 +80,7 @@ test("an expired one-click token is renewed and the read retried with the new on
 
   const result = await runConnectorOperation({
     workspaceId: "ws-a",
+    runDb: connectorActorPhase("ws-a"),
     providerId: "hubspot",
     operationId: "list_contacts",
   });
@@ -79,6 +101,7 @@ test("a provider with no renewer is not retried", async () => {
 
   const result = await runConnectorOperation({
     workspaceId: "ws-a",
+    runDb: connectorActorPhase("ws-a"),
     providerId: "slack",
     operationId: "list_channels",
   });
@@ -100,6 +123,7 @@ test("a refused renewal leaves the first answer in place", async () => {
 
   const result = await runConnectorOperation({
     workspaceId: "ws-a",
+    runDb: connectorActorPhase("ws-a"),
     providerId: "hubspot",
     operationId: "list_contacts",
   });

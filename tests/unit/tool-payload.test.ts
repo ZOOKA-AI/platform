@@ -5,6 +5,7 @@ vi.mock("server-only", () => ({}));
 
 import {
   acceptedPayloadKeys,
+  declaredTaskPayload,
   defaultToolPayload,
   toolPayloadFor,
 } from "@/lib/agents/tool-payload";
@@ -81,6 +82,49 @@ describe("tool payloads have one source", () => {
         projectId: "p1",
       }),
       { title: "Scope", brief: "What we agreed", projectId: "p1" }
+    );
+  });
+
+  test("the explicit Vercel project ID reaches the worker without accepting credentials", () => {
+    assert.deepEqual(
+      toolPayloadFor("vercel_deployment_inspect", {
+        project: "qa",
+        projectId: "prj_qa",
+        token: "synthetic",
+        organizationId: "foreign",
+      }),
+      { project: "qa", projectId: "prj_qa" }
+    );
+    assert.deepEqual(acceptedPayloadKeys("vercel_deployment_inspect"), [
+      "project",
+      "projectId",
+    ]);
+  });
+
+  test("the Agent request schema admits the exact Vercel ID and rejects invalid scope", () => {
+    assert.equal(
+      declaredTaskPayload.safeParse({
+        tool: "vercel_deployment_inspect",
+        projectId: "prj_qa",
+      }).success,
+      true
+    );
+    for (const projectId of ["", "wrong", "prj_qa/other"]) {
+      assert.equal(
+        declaredTaskPayload.safeParse({
+          tool: "vercel_deployment_inspect",
+          projectId,
+        }).success,
+        false
+      );
+    }
+    assert.equal(
+      declaredTaskPayload.safeParse({
+        tool: "vercel_deployment_inspect",
+        projectId: "prj_qa",
+        token: "synthetic",
+      }).success,
+      false
     );
   });
 

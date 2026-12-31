@@ -1,11 +1,12 @@
+import { randomUUID } from "node:crypto";
 import postgres from "postgres";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   consumeVerificationToken,
   issueVerificationToken,
 } from "@/lib/auth/verification";
 import { createPasswordResetToken } from "@/lib/db/queries";
-import { requireTestFixture } from "./require-test-fixture";
+import { requireTestValue } from "@/tests/helpers/require-test-value";
 
 /**
  * Live gate for 0052: exercises the application's own token functions against a
@@ -22,24 +23,41 @@ const enabled =
   !/krzfrsaquvmwctsajhlm|bylfizytgayoefuyliix/.test(serviceUrl ?? "");
 
 const svc = enabled
-  ? postgres(requireTestFixture(serviceUrl), { max: 1, prepare: false })
+  ? postgres(requireTestValue(serviceUrl), { max: 1, prepare: false })
   : null;
 const rt = enabled
-  ? postgres(requireTestFixture(runtimeUrl), { max: 1, prepare: false })
+  ? postgres(requireTestValue(runtimeUrl), { max: 1, prepare: false })
   : null;
+const fixtureUserId = randomUUID();
+
+beforeAll(async () => {
+  if (!svc) {
+    return;
+  }
+  await svc`insert into "User" (id, email)
+    values (${fixtureUserId}, ${`preauth-${fixtureUserId}@example.invalid`})`;
+});
 
 afterAll(async () => {
-  await svc?.end({ timeout: 5 });
-  await rt?.end({ timeout: 5 });
+  try {
+    if (svc) {
+      await svc`delete from "EmailVerificationToken" where "userId" = ${fixtureUserId}`;
+      await svc`delete from "PasswordResetToken" where "userId" = ${fixtureUserId}`;
+      await svc`delete from "User" where id = ${fixtureUserId}`;
+    }
+  } finally {
+    await svc?.end({ timeout: 5 });
+    await rt?.end({ timeout: 5 });
+  }
 });
 
 describe.skipIf(!enabled)("bootstrap-only tables after 0052", () => {
   it("issues, consumes and refuses to replay an email verification token", async () => {
-    const [user] = await requireTestFixture(svc)`select id from "User" limit 1`;
+    const user = { id: fixtureUserId };
     const issued = await issueVerificationToken(user.id);
     expect(issued.token).toBeTruthy();
 
-    const stored = await requireTestFixture(
+    const stored = await requireTestValue(
       svc
     )`select count(*)::int n from "EmailVerificationToken" where "userId" = ${user.id}`;
     expect(stored[0].n).toBeGreaterThan(0);
@@ -52,22 +70,22 @@ describe.skipIf(!enabled)("bootstrap-only tables after 0052", () => {
       ok: false,
     });
 
-    await requireTestFixture(
+    await requireTestValue(
       svc
     )`delete from "EmailVerificationToken" where "userId" = ${user.id}`;
   });
 
   it("issues a password reset token through the app helper", async () => {
-    const [user] = await requireTestFixture(svc)`select id from "User" limit 1`;
+    const user = { id: fixtureUserId };
     await createPasswordResetToken(user.id, `acceptance-${Date.now()}`);
-    const stored = await requireTestFixture(
+    const stored = await requireTestValue(
       svc
     )`select count(*)::int n from "PasswordResetToken" where "userId" = ${user.id}`;
     expect(stored[0].n).toBeGreaterThan(0);
-    await requireTestFixture(
+    await requireTestValue(
       svc
     )`delete from "PasswordResetToken" where "userId" = ${user.id}`;
-    const left = await requireTestFixture(
+    const left = await requireTestValue(
       svc
     )`select count(*)::int n from "PasswordResetToken" where "userId" = ${user.id}`;
     expect(left[0].n).toBe(0);
@@ -82,12 +100,12 @@ describe.skipIf(!enabled)("bootstrap-only tables after 0052", () => {
     "_selfhost_migrations",
   ])("denies the tenant runtime role on %s", async (table) => {
     await expect(
-      requireTestFixture(rt).unsafe(`select count(*) from "${table}"`)
+      requireTestValue(rt).unsafe(`select count(*) from "${table}"`)
     ).rejects.toThrow();
   });
 
   it("keeps Affiliate readable for the runtime role", async () => {
-    const rows = await requireTestFixture(
+    const rows = await requireTestValue(
       rt
     )`select count(*)::int n from "Affiliate"`;
     expect(rows[0].n).toBeGreaterThanOrEqual(0);

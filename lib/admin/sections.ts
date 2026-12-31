@@ -1,8 +1,13 @@
 import "server-only";
 
 import { and, count, desc, eq, ne, sql } from "drizzle-orm";
+import {
+  adminTaskRecordVisibility,
+  adminTaskVisibility,
+} from "@/lib/admin/personal-visibility";
 import { probe, probeRows } from "@/lib/admin/probe";
 import type { AdminSection } from "@/lib/admin/types";
+import { browserOwnerPredicate } from "@/lib/browser/ownership";
 import { adminDb, getAdminUsers, getWorkspaceBilling } from "@/lib/db/queries";
 import {
   agentApproval,
@@ -15,10 +20,15 @@ import {
   organization,
 } from "@/lib/db/schema";
 import { getConnectorDetails } from "@/lib/integrations/connectors/detail";
+import {
+  type IntegrationDbPhase,
+  inCurrentIntegrationScope,
+} from "@/lib/integrations/db-phase";
 import { buildN8nAdminOverview } from "@/lib/integrations/n8n/admin-overview";
 
 export async function getDevelopment(
-  organizationId: string
+  organizationId: string,
+  viewerUserId: string | null = null
 ): Promise<AdminSection> {
   const db = adminDb();
 
@@ -88,7 +98,7 @@ export async function getDevelopment(
             createdAt: agentTask.createdAt,
           })
           .from(agentTask)
-          .where(eq(agentTask.organizationId, organizationId))
+          .where(adminTaskVisibility(organizationId, viewerUserId))
           .orderBy(desc(agentTask.createdAt))
           .limit(20);
         return rows.map((row) => ({
@@ -119,6 +129,16 @@ export async function getDevelopment(
             createdAt: agentApproval.createdAt,
           })
           .from(agentApproval)
+          .where(
+            and(
+              eq(agentApproval.organizationId, organizationId),
+              adminTaskRecordVisibility(
+                agentApproval.taskId,
+                organizationId,
+                viewerUserId
+              )
+            )
+          )
           .orderBy(desc(agentApproval.createdAt))
           .limit(20);
         return rows.map((row) => ({
@@ -307,11 +327,13 @@ export async function getWorkspaces(
 }
 
 export async function getIntegrations(
-  organizationId: string
+  organizationId: string,
+  userId: string,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ): Promise<AdminSection> {
   let details: Awaited<ReturnType<typeof getConnectorDetails>>;
   try {
-    details = await getConnectorDetails(organizationId);
+    details = await runDb(() => getConnectorDetails(organizationId, userId));
   } catch {
     details = new Map();
   }
@@ -457,7 +479,8 @@ export async function getStudios(
 }
 
 export async function getBrowserSessions(
-  organizationId: string
+  organizationId: string,
+  ownerId: string
 ): Promise<AdminSection> {
   const db = adminDb();
 
@@ -522,7 +545,7 @@ export async function getBrowserSessions(
             lastError: browserSession.lastError,
           })
           .from(browserSession)
-          .where(eq(browserSession.organizationId, organizationId))
+          .where(browserOwnerPredicate(organizationId, ownerId))
           .orderBy(desc(browserSession.createdAt))
           .limit(20);
         return rows.map((row) => ({

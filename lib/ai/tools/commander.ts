@@ -9,6 +9,7 @@ import {
   declaredTaskPayload,
 } from "@/lib/agents/tool-payload";
 import { executionReport } from "@/lib/agents/worker";
+import { PERSONAL_CREDENTIAL_TOOLS } from "@/lib/agents/worker-types";
 import { checkStuckTasks } from "@/lib/ops/owner-alerts";
 
 /**
@@ -29,6 +30,10 @@ export function createCommanderTools(input: {
   organizationId: string;
   userId: string;
   canManage: boolean;
+  /** Validated Agent mode for this conversation turn, supplied only by the server. */
+  agentAccessAuthorized?: boolean;
+  /** Already-reserved authenticated Agent turn, supplied only by the server. */
+  agentUsageReservationId?: string | null;
 }) {
   const createdBy = `user:${input.userId.slice(0, 8)}`;
 
@@ -92,6 +97,18 @@ export function createCommanderTools(input: {
         ) {
           return { ok: false, error: "Invalid execution task payload." };
         }
+        if (
+          payload &&
+          PERSONAL_CREDENTIAL_TOOLS.has(payload.tool) &&
+          input.agentAccessAuthorized !== true
+        ) {
+          return {
+            ok: false,
+            code: "agent_mode_required",
+            error:
+              "Switch to Agent mode to queue this personal account task. Chat can read your connected accounts synchronously.",
+          };
+        }
         // A task nobody can claim is not "queued", it is lost: check for a live executor first.
         // Tasks left pending with nobody to claim them alert the owner (throttled per instance).
         checkStuckTasks().catch(() => undefined);
@@ -139,6 +156,8 @@ export function createCommanderTools(input: {
         const task = await scoped(() =>
           createTask({
             organizationId: input.organizationId,
+            actorUserId: input.userId,
+            agentUsageReservationId: input.agentUsageReservationId ?? null,
             title,
             instruction,
             priority: priority ?? "normal",

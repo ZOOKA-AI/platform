@@ -26,9 +26,9 @@ export function createRunCode({
 }) {
   return tool({
     description:
-      "Run a short Python or Node.js program in an isolated sandbox (no network unless domains are listed, 1 vCPU, up to 2 minutes). Input files appear under ./in/; to deliver a file, write it under ./out/ and it is returned to the user as a private download link. Use it to calculate, transform data, or produce a file. Requires the user's approval before it runs. Each customer run holds workspace ZOOKA Credits before execution and settles them using runtime-based rates. Report billingStatus and quote creditsCharged only when it is a number. estimatedProviderCostUsd is a runtime-based estimate. If settlement is unconfirmed, give the creditReservation reference to the user for billing support.",
+      "Run a short Python, Node.js or TypeScript (erasable types only, no type checking) program in an isolated sandbox (no network unless domains are listed, 1 vCPU, up to 2 minutes). Input files appear under ./in/; to deliver a file, write it under ./out/ and it is returned to the user as a private download link. Use it to calculate, transform data, or produce a file. Requires the user's approval before it runs. Each customer run holds workspace ZOOKA Credits before execution and settles them using runtime-based rates. Report billingStatus and quote creditsCharged only when it is a number. estimatedProviderCostUsd is a runtime-based estimate. If settlement is unconfirmed, give the creditReservation reference to the user for billing support.",
     inputSchema: z.object({
-      language: z.enum(["python", "node"]),
+      language: z.enum(["python", "node", "typescript"]),
       code: z.string().min(1).max(COMPUTER_LIMITS.maxCodeBytes),
       files: z
         .array(

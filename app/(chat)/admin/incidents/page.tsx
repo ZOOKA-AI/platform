@@ -9,7 +9,7 @@ export default async function IncidentsPage() {
   if (!admin) {
     return <AdminDenied />;
   }
-  const data = await getIncidents(admin.organizationId);
+  const data = await getIncidents(admin.organizationId, admin.userId);
   const lang = admin.lang;
 
   return (

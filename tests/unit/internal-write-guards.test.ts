@@ -34,6 +34,7 @@ import {
   requestApproval,
 } from "@/lib/agents/command-center";
 import { WORKER_TOOLS } from "@/lib/agents/worker";
+import { applyTaskActorFixture } from "../helpers/task-actor-schema";
 
 const WRITE_TOOL = "project_document_create";
 const ORG = "org-alpha";
@@ -76,6 +77,7 @@ beforeAll(async () => {
       readFileSync(join(process.cwd(), "lib/db/migrations", file), "utf8")
     );
   }
+  await applyTaskActorFixture(pg);
   db = drizzle(pg, { schema });
   holder.db = db;
 }, 60_000);

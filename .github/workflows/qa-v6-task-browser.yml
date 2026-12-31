@@ -1,0 +1,25 @@
+name: V6 task browser
+run-name: "Private chat browser on ${{ github.sha }}"
+on:
+  push:
+    branches: [codex/zooka-v6-ci-only-20261225]
+permissions:
+  contents: read
+jobs:
+  chat:
+    if: github.repository == 'ZOOKA-AI/platform' && github.event.repository.visibility == 'public' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - run: corepack pnpm install --frozen-lockfile --ignore-scripts
+      - run: corepack pnpm exec playwright install --with-deps chromium
+      - name: Exercise tool, session, route, Chromium and React controls on synthetic data
+        run: corepack pnpm exec vitest run --config scripts/qa/v6-chat/vitest.config.mjs

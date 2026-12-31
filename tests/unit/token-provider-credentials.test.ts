@@ -52,7 +52,10 @@ describe("settings page resilience", () => {
     const { getConnectorDetails } = await import(
       "@/lib/integrations/connectors/detail"
     );
-    const map = await getConnectorDetails("not-a-real-workspace");
+    const map = await getConnectorDetails(
+      "not-a-real-workspace",
+      "synthetic-user"
+    );
     expect(map).toBeInstanceOf(Map);
   });
 });

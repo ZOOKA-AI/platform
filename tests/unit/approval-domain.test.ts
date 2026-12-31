@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, test, vi } from "vitest";
-import { requireTestFixture } from "./require-test-fixture";
+import { requireTestValue } from "@/tests/helpers/require-test-value";
+import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
@@ -63,39 +62,8 @@ describe.skipIf(!ready)("decideApproval, called directly", () => {
     process.env.DATABASE_URL_TENANT = RUNTIME as string;
     admin = postgres(ADMIN as string, { max: 1 });
     await admin.unsafe("select pg_advisory_lock(727272)");
-    const files = [
-      "0027_agent_command_center.sql",
-      "pending/0028_agent_tenant_scope.sql",
-      "pending/0030_agent_rls_policies.sql",
-      "pending/0031_tenant_runtime_role.sql",
-      "pending/0033_decision_audit_uniqueness.sql",
-      "pending/0038_schedule_and_agent_model.sql",
-      "pending/0039_launch_plan.sql",
-      "pending/0040_agent_tools_and_instructions.sql",
-      "pending/0041_workspace_projects.sql",
-      "pending/0034_agent_execution.sql",
-    ];
-    for (const name of files) {
-      const body = readFileSync(
-        join(process.cwd(), "lib/db/migrations", name),
-        "utf8"
-      );
-      for (const part of body.split("--> statement-breakpoint")) {
-        const statement = part.trim();
-        if (!statement) {
-          continue;
-        }
-        try {
-          await admin.unsafe(statement);
-        } catch (error) {
-          if (
-            !/already exists|does not exist/i.test((error as Error).message)
-          ) {
-            throw error;
-          }
-        }
-      }
-    }
+
+    await assertNativeFixtureIntegrity(admin);
     await admin`delete from "AgentDecision"`;
     await admin`delete from "AgentApproval"`;
     await admin`delete from "AgentTask"`;
@@ -226,7 +194,7 @@ describe.skipIf(!ready)("decideApproval, called directly", () => {
       await admin`select status from "AgentApproval" where id = ${approval.id}`;
     assert.equal(
       row.status,
-      requireTestFixture(winners[0]).status,
+      requireTestValue(winners[0]).status,
       "the stored status is the winner's"
     );
   });

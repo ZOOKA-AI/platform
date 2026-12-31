@@ -52,7 +52,8 @@ async function GETHandler(request: Request) {
 
   const schedules = await listSchedules(
     callerOrganizationId(caller),
-    query.data.limit
+    query.data.limit,
+    caller.kind === "owner" ? caller.userId : null
   );
   return json({
     schedules: schedules.map((schedule) => ({
@@ -93,6 +94,7 @@ async function POSTHandler(request: Request) {
   const created = await createSchedule({
     organizationId: callerOrganizationId(caller),
     ...parsed.data,
+    actorUserId: caller.userId,
     createdBy: `owner:${caller.userId.slice(0, 8)}`,
   });
 

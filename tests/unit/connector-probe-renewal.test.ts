@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { connectorActorPhase } from "../support/connector-actor";
 
 const getConnectorSpec = vi.fn();
 const verifyConnectorConnection = vi.fn();
@@ -30,6 +31,16 @@ vi.mock("@/lib/integrations/oauth/store", () => ({ getOAuthAccessToken }));
 vi.mock("@/lib/integrations/catalog", () => ({
   getIntegrationTokens,
   listWorkspaceIntegrations,
+  getIntegrationTokenBundle: async (...args: unknown[]) => {
+    const tokens = await getIntegrationTokens(...args);
+    return tokens
+      ? {
+          tokens,
+          connectionId: "synthetic-connection",
+          encryptedTokens: "synthetic-ciphertext",
+        }
+      : null;
+  },
 }));
 vi.mock("@/lib/integrations/n8n/store", () => ({ getN8nCredentials }));
 vi.mock("@/lib/integrations/n8n/server", () => ({ validateN8nCredentials }));
@@ -37,9 +48,16 @@ vi.mock("@/lib/integrations/connectors/token-refresh", () => ({
   renewProviderToken,
 }));
 
-const { probeIntegration } = await import(
+const { probeIntegration: probeAsActor } = await import(
   "@/lib/integrations/connectors/probe"
 );
+const probeIntegration = (input: Parameters<typeof probeAsActor>[0]) =>
+  probeAsActor({
+    ...input,
+    runDb:
+      input.runDb ??
+      connectorActorPhase(input.workspaceId, input.userId ?? "synthetic-user"),
+  });
 
 const snapPayload = {
   organizations: [{ organization: { id: "org-1", name: "Royalharoon.com" } }],

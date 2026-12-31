@@ -51,6 +51,7 @@ import {
   type TenantTx,
   withTenantScope,
 } from "@/lib/db/tenant";
+import { applyTaskActorFixture } from "../helpers/task-actor-schema";
 
 let pg: PGlite;
 let db: ReturnType<typeof drizzle>;
@@ -107,6 +108,10 @@ beforeAll(async () => {
   await apply(migration("pending/0039_launch_plan.sql"));
   await apply(migration("pending/0040_agent_tools_and_instructions.sql"));
   await apply(migration("pending/0041_workspace_projects.sql"));
+  await applyTaskActorFixture(pg);
+  // The restrictive personal policy consults membership even for a denied row.
+  // Preserve RLS and provide the dependency's normal read privilege.
+  await pg.exec('grant select on "OrganizationMember" to zooka_runtime');
 
   db = drizzle(pg, { schema });
   holder.db = db;
@@ -137,7 +142,9 @@ beforeEach(async () => {
     [AGENT_A, ORG_A, ORG_B]
   );
   await pg.query(
-    `insert into "AgentTask" (title, instruction, "organizationId") values ('a task','x',$1), ('b task','y',$2)`,
+    `insert into "AgentTask" (title, instruction, "organizationId", payload)
+      values ('a task','x',$1,'{"tool":"workspace_readiness_inspect"}'),
+        ('b task','y',$2,'{"tool":"workspace_readiness_inspect"}')`,
     [ORG_A, ORG_B]
   );
   await pg.exec("set role zooka_runtime");
@@ -398,6 +405,7 @@ describe("10-12. Commander behaviour with RLS actually applied", () => {
         title: "a",
         instruction: "x",
         createdBy: "o",
+        payload: { tool: "workspace_readiness_inspect" },
       })
     );
     const approval = await asTenant(ORG_A, () =>
@@ -449,6 +457,7 @@ describe("10-12. Commander behaviour with RLS actually applied", () => {
         title: "a",
         instruction: "x",
         createdBy: "o",
+        payload: { tool: "workspace_readiness_inspect" },
       })
     );
     await asTenant(ORG_A, () => claimTask(agent(ORG_A), task.id));
@@ -493,6 +502,7 @@ describe("10-12. Commander behaviour with RLS actually applied", () => {
         title: "a",
         instruction: "x",
         createdBy: "o",
+        payload: { tool: "workspace_readiness_inspect" },
       })
     );
     const approval = await asTenant(ORG_A, () =>

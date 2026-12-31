@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test, vi } from "vitest";
+import { connectorActorPhase } from "../support/connector-actor";
 
 /**
  * Executor acceptance: the four guarantees that make a connector safe to hand to
@@ -16,13 +17,42 @@ const { catalog } = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/integrations/catalog", () => catalog);
+vi.mock("@/lib/integrations/catalog", () => ({
+  ...catalog,
+  getIntegrationTokenBundle: async (...args: unknown[]) => {
+    const tokens = await catalog.getIntegrationTokens(...args);
+    return tokens
+      ? {
+          tokens,
+          connectionId: "synthetic-connection",
+          encryptedTokens: "synthetic-ciphertext",
+        }
+      : null;
+  },
+}));
 
 import {
   CONNECTOR_READ_CAP_PER_MONTH,
-  runConnectorOperation,
-  verifyConnectorConnection,
+  runConnectorOperation as executeAsActor,
+  verifyConnectorConnection as verifyAsActor,
 } from "@/lib/integrations/connectors/execute";
+
+const runConnectorOperation = (input: Parameters<typeof executeAsActor>[0]) =>
+  executeAsActor({
+    ...input,
+    runDb:
+      input.runDb ??
+      connectorActorPhase(input.workspaceId, input.userId ?? "synthetic-user"),
+  });
+const verifyConnectorConnection = (
+  input: Parameters<typeof verifyAsActor>[0]
+) =>
+  verifyAsActor({
+    ...input,
+    runDb:
+      input.runDb ??
+      connectorActorPhase(input.workspaceId, input.userId ?? "synthetic-user"),
+  });
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -100,6 +130,7 @@ test("a read is scoped to its own workspace, audited, and metered", async () => 
   assert.deepEqual(catalog.getIntegrationTokens.mock.calls[0], [
     "ws-a",
     "slack",
+    "user-1",
   ]);
   assert.deepEqual(catalog.getIntegrationUsage.mock.calls[0], [
     "ws-a",

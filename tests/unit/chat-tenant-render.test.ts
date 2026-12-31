@@ -282,6 +282,43 @@ describe("chat server-component tenant boundaries", () => {
     expect(mocks.transactions).toHaveLength(0);
   });
 
+  it("never sends browser parts from a public snapshot to a different member", async () => {
+    mocks.chat.mockResolvedValue({
+      id: "saved-chat",
+      userId: "another-user",
+      visibility: "public",
+    });
+    mocks.messages.mockResolvedValue([
+      {
+        role: "assistant",
+        parts: [{ type: "tool-browserRead", output: { text: "private" } }],
+      },
+    ]);
+    await expect(
+      requests.run(makeWorkspace("a"), () => renderDeferred(chatElement()))
+    ).rejects.toThrow("not-found");
+    expect(mocks.cookies).not.toHaveBeenCalled();
+  });
+
+  it("rechecks public access after reading messages", async () => {
+    mocks.chat
+      .mockResolvedValueOnce({
+        id: "saved-chat",
+        userId: "another-user",
+        visibility: "public",
+      })
+      .mockResolvedValueOnce({
+        id: "saved-chat",
+        userId: "another-user",
+        visibility: "private",
+      });
+    await expect(
+      requests.run(makeWorkspace("a"), () => renderDeferred(chatElement()))
+    ).rejects.toThrow("not-found");
+    expect(mocks.messages).toHaveBeenCalledOnce();
+    expect(mocks.cookies).not.toHaveBeenCalled();
+  });
+
   it("still refuses another user's private chat before loading its messages", async () => {
     mocks.chat.mockImplementation(async ({ id }) => {
       await requireActiveTransaction(expect);

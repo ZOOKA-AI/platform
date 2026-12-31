@@ -60,7 +60,8 @@ async function PATCHHandler(request: Request, context: Params) {
   const secret = await rotateWorkspaceSecret(
     workspace.organizationId,
     name.data,
-    parsed.data.value
+    parsed.data.value,
+    workspace.user.id
   );
   return secret ? reply({ secret }) : reply({ error: "not_found" }, 404);
 }

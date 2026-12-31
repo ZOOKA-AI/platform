@@ -108,6 +108,9 @@ beforeAll(async () => {
     INSERT INTO "Organization" VALUES ('${ORG_A}'), ('${ORG_B}');
     INSERT INTO "User" VALUES ('${USER}')`);
   await pg.exec(migration);
+  await pg.exec(
+    'ALTER TABLE "WorkspaceSecret" ADD COLUMN "lastModifiedBy" uuid'
+  );
   state.db = drizzle(pg);
 });
 beforeEach(async () => {
@@ -228,12 +231,12 @@ describe("workspace secrets", () => {
     ).toBeInstanceOf(Date);
     expect(await storeGetWorkspaceSecretValue(ORG_B, "MISSING")).toBeNull();
     expect(
-      await storeRotateWorkspaceSecret(ORG_B, "MISSING", value)
+      await storeRotateWorkspaceSecret(ORG_B, "MISSING", value, USER)
     ).toBeNull();
     expect(await storeDeleteWorkspaceSecret(ORG_B, "MISSING")).toBe(false);
     const rotated = [value, "rotated"].join("-");
     expect(
-      await storeRotateWorkspaceSecret(ORG_A, "KEY", rotated)
+      await storeRotateWorkspaceSecret(ORG_A, "KEY", rotated, USER)
     ).not.toBeNull();
     expect(await storeGetWorkspaceSecretValue(ORG_A, "KEY")).toBe(rotated);
     expect(await storeDeleteWorkspaceSecret(ORG_A, "KEY")).toBe(true);

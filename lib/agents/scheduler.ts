@@ -4,6 +4,7 @@ import {
   agentIdentityForTask,
   failPendingTask,
   firstAgentIdentityWithTool,
+  getTask,
 } from "@/lib/agents/command-center";
 import { workspaceQueue } from "@/lib/agents/queue-candidates";
 import { runTask, WORKER_TOOLS } from "@/lib/agents/worker";
@@ -41,6 +42,8 @@ export interface SchedulerConfig {
    * so an owner pressing "run" cannot execute another tenant's work.
    */
   organizationId?: string;
+  /** A human queue trigger is limited to its own persisted tasks and schedules. */
+  viewerUserId?: string;
   /** Injected in tests so a scheduling pass never reaches the network. */
   fetchImpl?: typeof fetch;
   /** Most workspaces one pass reads before it stops and resumes there next time. */
@@ -237,6 +240,7 @@ interface Candidate {
   title?: string | null;
   instruction?: string | null;
   ownerAgentId?: string | null;
+  actorUserId?: string | null;
 }
 
 /**
@@ -414,6 +418,9 @@ const PERMANENT_PRE_CLAIM_REFUSALS = new Set([
   "tool_not_assigned",
   "tool_not_authorized",
   "stored_probe_mismatch",
+  "task_actor_required",
+  "task_actor_not_authorized",
+  "stored_task_mismatch",
   "approval_rejected",
 ]);
 
@@ -434,7 +441,10 @@ async function failPreClaimRejection(
   task: Candidate,
   error: string | undefined
 ) {
-  await admittedStep(task.organizationId)(() =>
+  await admittedStep(
+    task.organizationId,
+    task.actorUserId ?? null
+  )(() =>
     failPendingTask({
       organizationId: task.organizationId,
       taskId: task.id,
@@ -446,11 +456,47 @@ async function failPreClaimRejection(
 /** Read one workspace queue with an explicit transaction in both rollout modes. */
 export async function readWorkspaceQueue(
   organizationId: string,
+  limit: number,
+  viewerUserId?: string | null
+) {
+  return admittedStep(
+    organizationId,
+    viewerUserId ?? null
+  )(() => workspaceQueue(organizationId, limit, viewerUserId));
+}
+
+async function readPlatformWorkspaceQueue(
+  sql: PlatformSql,
+  organizationId: string,
   limit: number
 ) {
-  return admittedStep(organizationId)(() =>
-    workspaceQueue(organizationId, limit)
-  );
+  const queue = await readWorkspaceQueue(organizationId, limit, null);
+  if (queue.stopped) {
+    return queue;
+  }
+  // The platform role already has this identity column for recovery. Load
+  // instructions, inputs and approvals only after entering each actor's scope.
+  const actors = await sql<{ actorUserId: string }[]>`
+    select distinct "actorUserId" from "AgentTask"
+    where "organizationId" = ${organizationId}
+      and status = 'pending' and "actorUserId" is not null`;
+  for (const { actorUserId } of actors) {
+    const actorQueue = await admittedStep(
+      organizationId,
+      actorUserId
+    )(() => workspaceQueue(organizationId, limit, actorUserId, false));
+    if (actorQueue.stopped) {
+      return actorQueue;
+    }
+    queue.waitingApproval += actorQueue.waitingApproval;
+    queue.runnable.push(...actorQueue.runnable);
+    queue.runnable.sort(
+      (a, b) =>
+        a.queueTime.localeCompare(b.queueTime) || a.id.localeCompare(b.id)
+    );
+    queue.runnable.splice(limit);
+  }
+  return queue;
 }
 
 export async function runScheduler(
@@ -458,6 +504,7 @@ export async function runScheduler(
   ownerUserId: string | null = null
 ): Promise<SchedulerResult> {
   const config = schedulerConfig(overrides);
+  const viewerUserId = config.viewerUserId ?? ownerUserId;
 
   return withPlatformClient(async (sql) => {
     const lock = await sql<
@@ -491,36 +538,71 @@ export async function runScheduler(
       // Migration 0034 uses the same sentinel. Never repair it as a tenant
       // or let those rows crowd real work out of the bounded repair batch.
       const expired = await sql<
-        { id: string; taskId: string; organizationId: string; tool: string }[]
-      >`select id, "taskId", "organizationId", tool from "AgentExecution"
-        where status = 'running' and "leaseExpiresAt" is not null and "leaseExpiresAt" < now()
-        and "organizationId" <> 'unclaimed'
-        ${config.organizationId ? sql`and "organizationId" = ${config.organizationId}` : sql``}
+        {
+          id: string;
+          taskId: string;
+          organizationId: string;
+          tool: string;
+          actorUserId: string | null;
+        }[]
+      >`select e.id, e."taskId", e."organizationId", e.tool, t."actorUserId"
+        from "AgentExecution" e
+        join "AgentTask" t on t.id=e."taskId" and t."organizationId"=e."organizationId"
+        where e.status = 'running' and e."leaseExpiresAt" is not null and e."leaseExpiresAt" < now()
+        and e."organizationId" <> 'unclaimed'
+        ${config.organizationId ? sql`and e."organizationId" = ${config.organizationId}` : sql``}
         limit 50`;
       // Recurring schedules become tasks before anything is dispatched, inside this pass and
       // under the same advisory lock. A second scheduler cannot duplicate a slot: the work is
       // an INSERT that relies on the unique ("scheduleId", "scheduledFor") index, not on this
       // lock being the only writer.
-      let materialised = { created: 0, advanced: 0, skipped: 0 };
+      const materialised = { created: 0, advanced: 0, skipped: 0 };
       let materialiseError: string | null = null;
       try {
-        // The manual route holds the owner's transaction until the response.
-        // Its inserts must commit before the separate queue scan can see them.
-        // Keep the caller identity out of the persisted scheduler configuration.
-        const organizationId = config.organizationId;
-        const materialise = () =>
-          materialiseDueSchedules(organizationId ? { organizationId } : {});
-        materialised =
-          organizationId && tenantScopeEnabled()
+        // The platform channel sees identity-only schedule metadata. Schedule text and
+        // task inputs are loaded only inside the stored actor's own transaction.
+        const viewer = config.viewerUserId ?? ownerUserId ?? null;
+        const schedules = await sql<
+          { id: string; organizationId: string; actorUserId: string | null }[]
+        >`
+          select id, "organizationId", "actorUserId" from "AgentSchedule"
+          where enabled=true and "nextRunAt" <= now()
+            and (${config.organizationId ?? null}::text is null or "organizationId"=${config.organizationId ?? null})
+            and (${viewer}::uuid is null or "actorUserId"=${viewer}::uuid or "actorUserId" is null)
+            and ("actorUserId" is not null or tool in (
+              'workspace_readiness_inspect','load_skill','project_document_create','daily_evolution_cycle',
+              'studio_asset_list','studio_image_edit','studio_background_remove','studio_video_render',
+              'studio_promo_video','studio_ai_generate','studio_narration','studio_audio_edit'))
+          order by "nextRunAt", id limit 50`;
+        for (const schedule of schedules) {
+          const materialise = () =>
+            materialiseDueSchedules({
+              organizationId: schedule.organizationId,
+              scheduleId: schedule.id,
+              viewerUserId: schedule.actorUserId,
+            });
+          // The manual route may hold its own transaction until the response; the
+          // inserts must commit before the separate queue scan can see them.
+          const result = tenantScopeEnabled()
             ? await runInTenantTransaction(
-                { organizationId, userId: ownerUserId },
+                {
+                  organizationId: schedule.organizationId,
+                  userId: schedule.actorUserId,
+                },
                 materialise,
                 { independent: true }
               )
-            : await materialise();
+            : await admittedStep(
+                schedule.organizationId,
+                schedule.actorUserId
+              )(materialise);
+          materialised.created += result.created;
+          materialised.advanced += result.advanced;
+          materialised.skipped += result.skipped;
+        }
       } catch {
-        // A schedule that cannot be materialised must not stop existing work.
-        // Persist only a fixed reason, because exceptions can contain private data.
+        // A schedule that cannot be materialised must not stop execution of the tasks
+        // that already exist; only a fixed reason is persisted.
         materialiseError = "schedule_materialisation_failed";
         console.error(
           JSON.stringify({ event: "schedule_materialisation_failed" })
@@ -528,12 +610,14 @@ export async function runScheduler(
       }
 
       const repaired = await reclaimExpiredLeases(
-        (organizationId, work) => admittedStep(organizationId)(work),
+        (organizationId, work, userId) =>
+          admittedStep(organizationId, userId ?? null)(work),
         expired.map((row) => ({
           executionId: row.id,
           taskId: row.taskId,
           organizationId: row.organizationId,
           tool: row.tool,
+          actorUserId: row.actorUserId,
         })),
         (tool) => WORKER_TOOLS[tool]?.readOnly === true
       );
@@ -586,7 +670,9 @@ export async function runScheduler(
           0,
           config.perOrganizationLimit - (runningByOrg.get(organizationId) ?? 0)
         );
-        const queue = await readWorkspaceQueue(organizationId, room);
+        const queue = viewerUserId
+          ? await readWorkspaceQueue(organizationId, room, viewerUserId)
+          : await readPlatformWorkspaceQueue(sql, organizationId, room);
         queueSummary.workspaces += 1;
         queueSummary.waitingApproval += queue.waitingApproval;
         if (queue.stopped) {
@@ -671,10 +757,32 @@ export async function runScheduler(
             ? performance.now() + config.dispatchTimeoutMs
             : undefined;
         const tool = toolForTask(task, config);
+        const visible = await admittedStep(
+          task.organizationId,
+          task.actorUserId ?? null
+        )(() =>
+          getTask({
+            organizationId: task.organizationId,
+            taskId: task.id,
+            viewerUserId: task.actorUserId ?? null,
+          })
+        );
+        if (!visible) {
+          return {
+            taskId: task.id,
+            organizationId: task.organizationId,
+            status: "rejected",
+            tool,
+            error: "task_actor_not_authorized",
+          };
+        }
         // An assigned task runs as its agent or not at all. An unassigned one runs as an
         // active agent already allowed its tool (never the internal inspector), instead of
         // the oldest agent whatever its tools.
-        const agent = await admittedStep(task.organizationId)(() =>
+        const agent = await admittedStep(
+          task.organizationId,
+          task.actorUserId ?? null
+        )(() =>
           task.ownerAgentId
             ? agentIdentityForTask(task.organizationId, task.ownerAgentId)
             : firstAgentIdentityWithTool(task.organizationId, tool)
@@ -728,7 +836,7 @@ export async function runScheduler(
                     : argumentsFromText(tool, task)),
                   ...(task.payload ?? {}),
                 }),
-          step: admittedStep(task.organizationId),
+          step: admittedStep(task.organizationId, task.actorUserId ?? null),
           admission: () =>
             admitWorkspaceRun(task.organizationId, config.perOrganizationLimit),
         });
@@ -780,17 +888,30 @@ export async function runScheduler(
           o.status === "error"
       ).length;
       const skipped = chosen.length - succeeded - failed;
+      // A held or incomplete scan is not an empty queue, and a finished task
+      // is excluded by queue selection rather than counted as a dedup attempt.
+      const reason =
+        chosen.length > 0
+          ? undefined
+          : materialiseError || queueSummary.resumeAfter
+            ? "queue_scan_incomplete"
+            : queueSummary.runnable > 0
+              ? "runnable_work_not_selected"
+              : queueSummary.waitingApproval > 0 || queueSummary.stopped > 0
+                ? "no_runnable_work_held"
+                : "no_due_runnable_work";
 
       await sql`update "SchedulerRun" set status='finished', "finishedAt"=now(),
                 "claimedCount"=${chosen.length}, "succeededCount"=${succeeded},
                 "failedCount"=${failed}, "skippedCount"=${skipped},
                 "reclaimedCount"=${repaired.length},
-                detail=${sql.json({ config: { ...config }, queue: queueSummary, outcomes, repaired, materialised, materialiseError })}
+                detail=${sql.json({ config: { ...config }, queue: queueSummary, reason, outcomes, repaired, materialised, materialiseError })}
                 where id = ${runId}`;
 
       return {
         ran: true,
         schedulerRunId: runId,
+        reason,
         reclaimed: repaired.length,
         attempted: chosen.length,
         succeeded,

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { test } from "vitest";
 import { PLATFORM_ROLES_DDL } from "@/lib/platform/ddl";
@@ -200,7 +200,7 @@ test("nothing grants a platform role automatically", () => {
       } else if (/\.(ts|tsx|mjs|js)$/.test(entry.name)) {
         const text = readFileSync(path, "utf8");
         if (/insert\s+into\s+"?PlatformRole/i.test(text)) {
-          offenders.push(path);
+          offenders.push(path.split(sep).join("/"));
         }
       }
     }

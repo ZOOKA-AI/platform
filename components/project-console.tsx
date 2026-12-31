@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ConfirmDestructiveAction } from "@/components/confirm-destructive-action";
+import { QrLink } from "@/components/qr/qr-link";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -13,6 +14,11 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import {
+  resolveWorkspaceQrId,
+  workspaceQrId,
+  workspaceQrLink,
+} from "@/lib/qr/workspace-links";
 
 /**
  * Projects: create one, attach agents, and read back the work it produced.
@@ -87,9 +93,11 @@ async function call<T>(url: string, init?: RequestInit) {
 
 export function ProjectConsole({
   canManage,
+  displayedOrganizationId,
   lang,
 }: {
   canManage: boolean;
+  displayedOrganizationId: string;
   lang: "ar" | "en";
 }) {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -103,17 +111,30 @@ export function ProjectConsole({
   const [busy, setBusy] = useState(false);
   const removingRef = useRef(false);
   const [loading, setLoading] = useState(true);
+  const [qrHash, setQrHash] = useState("");
 
   const loadProjects = useCallback(async () => {
     const result = await call<{ projects: Project[] }>(
-      "/api/workspace/projects"
+      "/api/workspace/projects",
+      { headers: { "x-zooka-workspace-id": displayedOrganizationId } }
     );
     if (result.ok) {
       setProjects(result.body.projects ?? []);
-    } else {
-      setMessage(result.body.error ?? "could_not_load_projects");
+      return true;
     }
-  }, []);
+    setProjects([]);
+    setDetail(null);
+    setAgents([]);
+    setSelected(null);
+    setMessage(
+      result.body.error === "workspace_selection_changed"
+        ? lang === "ar"
+          ? "تغيرت مساحة العمل. حدّث الصفحة قبل المتابعة."
+          : "The workspace changed. Refresh the page before continuing."
+        : (result.body.error ?? "could_not_load_projects")
+    );
+    return false;
+  }, [displayedOrganizationId, lang]);
 
   const loadDetail = useCallback(async (projectId: string) => {
     const result = await call<Detail>(`/api/workspace/projects/${projectId}`);
@@ -122,41 +143,70 @@ export function ProjectConsole({
 
   useEffect(() => {
     (async () => {
-      await loadProjects();
-      const registry = await call<{ agents: Agent[] }>("/api/agents/registry");
+      if (!(await loadProjects())) {
+        setLoading(false);
+        return;
+      }
+      const registry = await call<{ agents: Agent[] }>("/api/agents/registry", {
+        headers: { "x-zooka-workspace-id": displayedOrganizationId },
+      });
       if (registry.ok) {
         setAgents(registry.body.agents ?? []);
       }
       setLoading(false);
     })();
-  }, [loadProjects]);
+  }, [loadProjects, displayedOrganizationId]);
 
   useEffect(() => {
     if (selected) {
       loadDetail(selected);
     }
   }, [selected, loadDetail]);
+  useEffect(() => {
+    const read = () => setQrHash(window.location.hash);
+    read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
+  const qrProjectId = resolveWorkspaceQrId(qrHash, "project", projects);
+  useEffect(() => {
+    if (!loading && qrProjectId) {
+      setSelected(qrProjectId);
+      document
+        .getElementById(`project-${qrProjectId}`)
+        ?.scrollIntoView({ block: "nearest" });
+    }
+  }, [loading, qrProjectId]);
 
   const create = async () => {
     setBusy(true);
     setMessage(null);
     const result = await call<{ project: Project }>("/api/workspace/projects", {
       method: "POST",
-      body: JSON.stringify({ name, summary: summary || null }),
+      body: JSON.stringify({
+        name,
+        summary: summary || null,
+        displayedOrganizationId,
+      }),
     });
     setBusy(false);
     if (!result.ok) {
       setMessage(
-        result.body.error === "name_taken"
-          ? "يوجد مشروع بهذا الاسم بالفعل / A project with that name already exists"
-          : `${result.body.error ?? "could_not_create"}${result.body.reason ? ` (${result.body.reason})` : ""}`
+        result.body.error === "workspace_selection_changed"
+          ? lang === "ar"
+            ? "تغيرت مساحة العمل. حدّث الصفحة قبل المتابعة."
+            : "The workspace changed. Refresh the page before continuing."
+          : result.body.error === "name_taken"
+            ? "يوجد مشروع بهذا الاسم بالفعل / A project with that name already exists"
+            : `${result.body.error ?? "could_not_create"}${result.body.reason ? ` (${result.body.reason})` : ""}`
       );
       return;
     }
     setName("");
     setSummary("");
-    await loadProjects();
-    setSelected(result.body.project.id);
+    if (await loadProjects()) {
+      setSelected(result.body.project.id);
+    }
   };
 
   const rename = async (project: Project, next: string) => {
@@ -339,6 +389,14 @@ export function ProjectConsole({
           المشاريع / Projects ({projects.length})
         </h2>
         {loading ? <p className="text-xs opacity-60">…</p> : null}
+        {!loading && workspaceQrId(qrHash, "project") && !qrProjectId ? (
+          <p className="text-sm" role="status">
+            {lang === "ar"
+              ? "المشروع غير متاح في مساحة العمل الحالية."
+              : "This project is not available in the current workspace."}
+          </p>
+        ) : null}
+
         {!loading && projects.length === 0 ? (
           <p className="text-xs opacity-60">
             لا توجد مشاريع بعد / No projects yet.
@@ -348,6 +406,7 @@ export function ProjectConsole({
           {projects.map((project) => (
             <li
               className="flex flex-col gap-2 rounded-md border border-black/10 p-2 dark:border-white/10"
+              id={`project-${project.id}`}
               key={project.id}
             >
               <button
@@ -363,6 +422,12 @@ export function ProjectConsole({
                   {project.summary ? ` · ${project.summary}` : ""}
                 </span>
               </button>
+              {workspaceQrLink("project", project.id) ? (
+                <QrLink
+                  href={workspaceQrLink("project", project.id) ?? ""}
+                  lang={lang}
+                />
+              ) : null}
               {canManage ? (
                 <div className="flex flex-col gap-2">
                   <div className="flex flex-wrap gap-3 text-xs">

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 import { initInboxUpload, putChunk } from "@/lib/integrations/tiktok/api";
 import {
   getTiktokAccess,
@@ -13,6 +13,7 @@ import {
   TIKTOK_MAX_UPLOAD_BYTES,
   tiktokChunkRanges,
 } from "@/lib/integrations/tiktok/validate";
+import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 
 /**
  * Uploads one video into the caller's own TikTok inbox.
@@ -21,13 +22,28 @@ import {
  * creator's inbox and the creator finishes the post inside TikTok. The token
  * used is the caller's own; there is no fallback to any other connection.
  */
-async function POSTImpl(request: Request) {
+export async function POST(request: Request) {
   const context = await getWorkspaceContext();
   if (!context || context.user.type !== "regular") {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   if (!["owner", "admin"].includes(String(context.role))) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
+
+  const runDb = <T>(work: () => Promise<T>) =>
+    runInTenantPhase(
+      { organizationId: context.organizationId, userId: context.user.id },
+      work
+    );
+  // This is a direct human upload, not a Chat tool. Free connections grant
+  // reads/maintenance only; client-supplied plan or Agent flags grant nothing.
+  const entitlements = await getWorkspaceEntitlements(
+    context.organizationId,
+    runDb
+  );
+  if (!entitlements.isPaid) {
+    return NextResponse.json({ error: "paid_plan_required" }, { status: 402 });
   }
 
   const form = await request.formData().catch(() => null);
@@ -54,7 +70,11 @@ async function POSTImpl(request: Request) {
     );
   }
 
-  const access = await getTiktokAccess(context.organizationId, context.user.id);
+  const access = await getTiktokAccess(
+    context.organizationId,
+    context.user.id,
+    runDb
+  );
   if (!access) {
     return NextResponse.json({ error: "not_connected" }, { status: 409 });
   }
@@ -72,15 +92,17 @@ async function POSTImpl(request: Request) {
     );
   }
 
-  await recordUpload({
-    organizationId: context.organizationId,
-    userId: context.user.id,
-    publishId: ticket.value.publishId,
-    fileName: file.name,
-    fileSize: file.size,
-    mimeType: file.type,
-    status: "INIT",
-  });
+  await runDb(() =>
+    recordUpload({
+      organizationId: context.organizationId,
+      userId: context.user.id,
+      publishId: ticket.value.publishId,
+      fileName: file.name,
+      fileSize: file.size,
+      mimeType: file.type,
+      status: "INIT",
+    })
+  );
 
   const bytes = Buffer.from(await file.arrayBuffer());
   const ranges = tiktokChunkRanges(file.size, plan);
@@ -93,14 +115,16 @@ async function POSTImpl(request: Request) {
       file.size
     );
     if (!sent.ok) {
-      await updateUploadStatus({
-        organizationId: context.organizationId,
-        userId: context.user.id,
-        publishId: ticket.value.publishId,
-        status: "FAILED",
-        failReason: sent.error.slice(0, 200),
-        uploadedBytes: range.start,
-      });
+      await runDb(() =>
+        updateUploadStatus({
+          organizationId: context.organizationId,
+          userId: context.user.id,
+          publishId: ticket.value.publishId,
+          status: "FAILED",
+          failReason: sent.error.slice(0, 200),
+          uploadedBytes: range.start,
+        })
+      );
       return NextResponse.json(
         {
           error: "upload_failed",
@@ -112,14 +136,16 @@ async function POSTImpl(request: Request) {
     }
   }
 
-  await updateUploadStatus({
-    organizationId: context.organizationId,
-    userId: context.user.id,
-    publishId: ticket.value.publishId,
-    status: "UPLOADED",
-    failReason: null,
-    uploadedBytes: file.size,
-  });
+  await runDb(() =>
+    updateUploadStatus({
+      organizationId: context.organizationId,
+      userId: context.user.id,
+      publishId: ticket.value.publishId,
+      status: "UPLOADED",
+      failReason: null,
+      uploadedBytes: file.size,
+    })
+  );
 
   return NextResponse.json({
     publishId: ticket.value.publishId,
@@ -131,5 +157,3 @@ async function POSTImpl(request: Request) {
       "The video is now in your TikTok inbox. Open TikTok and finish the post there; nothing is published by ZOOKA-AI.",
   });
 }
-
-export const POST = withRequestTenantHandler(POSTImpl);

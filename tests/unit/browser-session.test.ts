@@ -6,8 +6,9 @@ import { drizzle } from "drizzle-orm/pglite";
 import { afterEach, beforeEach, describe, test, vi } from "vitest";
 
 import { assessUrl, loopbackAllowed } from "@/lib/browser/url-policy";
+// biome-ignore lint/performance/noNamespaceImport: Drizzle receives the entire schema object.
+import * as schema from "@/lib/db/schema";
 import { commanderActiveDb, runWithCommanderDb } from "@/lib/db/tenant-context";
-import { schema } from "./drizzle-fixture";
 
 /**
  * Browser sessions: what may be reached, and who may touch them.
@@ -29,12 +30,11 @@ vi.mock("@/lib/db/queries", () => ({
   get db() {
     if (holder.requireScope) {
       const active = commanderActiveDb();
-      if (!active) {
-        throw new Error("browser storage must use an active phase");
-      }
+      // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
+      assert.ok(active, "browser storage must use an active phase");
       return active;
     }
-    return holder.db;
+    return commanderActiveDb() ?? holder.db;
   },
 }));
 
@@ -42,6 +42,12 @@ vi.mock("@/lib/db/queries", () => ({
 // covered by the acceptance run.
 const fakeRuntime = vi.hoisted(() => ({
   live: true,
+  closeConfirmed: true,
+  binding: "",
+  mismatch: false,
+  reattach: null as
+    | null
+    | (() => Promise<{ ok: true; adopted: "existing_tab" }>),
   crashed: null as string | null,
   openFails: false,
   clicks: 0,
@@ -50,9 +56,12 @@ const fakeRuntime = vi.hoisted(() => ({
 }));
 
 function requireNoActivePhase() {
-  if (commanderActiveDb() !== null) {
-    throw new Error("An active database phase leaked into a browser operation");
-  }
+  // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
+  assert.equal(
+    commanderActiveDb(),
+    null,
+    "browser operations must run outside a database phase"
+  );
 }
 
 vi.mock("@/lib/browser/runtime", () => ({
@@ -61,21 +70,28 @@ vi.mock("@/lib/browser/runtime", () => ({
       if (fakeRuntime.requireUnscopedRuntime) {
         requireNoActivePhase();
       }
+      fakeRuntime.binding = crypto.randomUUID();
       return fakeRuntime.openFails
         ? { ok: false, code: "launch_failed", message: "test" }
-        : { ok: true };
+        : { ok: true, targetBinding: fakeRuntime.binding };
     },
     close: async () => {
       if (fakeRuntime.requireUnscopedRuntime) {
         requireNoActivePhase();
       }
+      return fakeRuntime.closeConfirmed;
     },
-    has: () => fakeRuntime.live,
+    reattach: () => fakeRuntime.reattach?.(),
+    forgetClosed: () => undefined,
+    observe: () => (fakeRuntime.live ? () => true : null),
+    has: (_id: string, _org: string, binding?: string) =>
+      fakeRuntime.live && !(binding && fakeRuntime.mismatch),
     health: () => ({ live: fakeRuntime.live, crashed: fakeRuntime.crashed }),
     version: () => "test",
     navigate: async (url: string) => {
       if (fakeRuntime.requireUnscopedRuntime) {
-        requireNoActivePhase();
+        // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
+        assert.equal(commanderActiveDb(), null);
       }
       return { ok: true, url, title: "Example", status: 200 };
     },
@@ -106,17 +122,20 @@ import {
   createSession,
   expireDueSessions,
   findBroken,
+  finishBrowserStep,
   getSession,
   listEvents,
   listSessions,
   nextStatus,
   recoverSession,
+  reserveBrowserStep,
+  sessionTarget,
 } from "@/lib/browser/sessions";
 
-const ORG_A = "org-alpha";
-const ORG_B = "org-beta";
-const OWNER = "owner-1";
-const STRANGER = "owner-2";
+const ORG_A = "10000000-1111-4111-8111-111111111111";
+const ORG_B = "10000000-2222-4222-8222-222222222222";
+const OWNER = "aaaaaaaa-1111-4111-8111-111111111111";
+const STRANGER = "bbbbbbbb-2222-4222-8222-222222222222";
 const PROJECT_A = "11111111-1111-4111-8111-111111111111";
 const PROJECT_B = "22222222-2222-4222-8222-222222222222";
 
@@ -127,7 +146,7 @@ const strangerA: Caller = {
   role: "member",
 };
 const ownerB: Caller = {
-  userId: "owner-b",
+  userId: "cccccccc-3333-4333-8333-333333333333",
   organizationId: ORG_B,
   role: "owner",
 };
@@ -157,10 +176,17 @@ beforeEach(async () => {
       }
     }
   }
+  await pg.exec(
+    'create table "OrganizationMember" ("organizationId" uuid not null, "userId" uuid not null, role text); alter table "AgentTask" add column "actorUserId" uuid;'
+  );
+  await pg.query(
+    `insert into "OrganizationMember" values ($1,$2,'owner'),($1,$3,'member'),($4,$5,'owner')`,
+    [ORG_A, OWNER, STRANGER, ORG_B, ownerB.userId]
+  );
   holder.db = drizzle(pg, { schema });
   await pg.query(
-    `insert into "AgentProject"(id,"organizationId",name) values ($1,'org-alpha','A'), ($2,'org-beta','B')`,
-    [PROJECT_A, PROJECT_B]
+    `insert into "AgentProject"(id,"organizationId",name) values ($1,$3,'A'), ($2,$4,'B')`,
+    [PROJECT_A, PROJECT_B, ORG_A, ORG_B]
   );
 });
 
@@ -362,16 +388,16 @@ describe("who may control a session", () => {
     );
   });
 
-  test("ownership is the session owner, or an owner/admin of the workspace", () => {
+  test("ownership never grants a workspace owner or admin another person's session", () => {
     assert.equal(canControl({ ownerId: OWNER }, ownerA), true);
     assert.equal(canControl({ ownerId: OWNER }, strangerA), false);
     assert.equal(
       canControl({ ownerId: OWNER }, { ...strangerA, role: "admin" }),
-      true
+      false
     );
     assert.equal(
       canControl({ ownerId: OWNER }, { ...strangerA, role: "owner" }),
-      true
+      false
     );
   });
 
@@ -381,13 +407,13 @@ describe("who may control a session", () => {
       ownerId: OWNER,
       projectId: PROJECT_A,
     });
-    assert.ok(await getSession(ORG_A, session.id));
+    assert.ok(await getSession(ORG_A, session.id, OWNER));
     assert.equal(
-      await getSession(ORG_B, session.id),
+      await getSession(ORG_B, session.id, ownerB.userId),
       null,
       "another workspace sees nothing"
     );
-    assert.equal((await listSessions(ORG_B)).length, 0);
+    assert.equal((await listSessions(ORG_B, ownerB.userId)).length, 0);
   });
 
   test("another workspace cannot drive a session, and cannot tell it exists", async () => {
@@ -424,7 +450,7 @@ describe("who may control a session", () => {
         }),
       (error: unknown) =>
         error instanceof BrowserControlError &&
-        error.code === "not_session_owner"
+        error.code === "session_not_found"
     );
   });
 
@@ -511,7 +537,7 @@ describe("who may control a session", () => {
     );
     // Trying to drive it already expired it, which is the stronger guarantee: the refusal does not
     // leave an expired session looking alive.
-    const after = await getSession(ORG_A, session.id);
+    const after = await getSession(ORG_A, session.id, OWNER);
     assert.equal(after?.status, "expired");
 
     // The sweep is what catches a session nobody tried to touch.
@@ -524,9 +550,9 @@ describe("who may control a session", () => {
       `update "BrowserSession" set "expiresAt" = now() - interval '5 minutes' where id = $1`,
       [idle.id]
     );
-    const swept = await expireDueSessions(ORG_A);
+    const swept = await expireDueSessions(ORG_A, OWNER);
     assert.equal(swept, 1);
-    assert.equal((await getSession(ORG_A, idle.id))?.status, "expired");
+    assert.equal((await getSession(ORG_A, idle.id, OWNER))?.status, "expired");
   });
 
   test("a person can only touch the page while holding control", async () => {
@@ -540,12 +566,16 @@ describe("who may control a session", () => {
       sessionId: session.id,
       action: "start",
     });
-    assert.equal((await getSession(ORG_A, session.id))?.controlHolder, "agent");
+    assert.equal(
+      (await getSession(ORG_A, session.id, OWNER))?.controlHolder,
+      "agent"
+    );
 
     // The agent holds control: a human click is refused rather than interleaved with its steps.
     await assert.rejects(
       () =>
         applyInput({
+          generation: fakeRuntime.binding,
           caller: ownerA,
           sessionId: session.id,
           command: { kind: "click", x: 10, y: 10 },
@@ -564,18 +594,20 @@ describe("who may control a session", () => {
     await assert.rejects(
       () =>
         applyInput({
+          generation: fakeRuntime.binding,
           caller: strangerA,
           sessionId: session.id,
           command: { kind: "click", x: 10, y: 10 },
         }),
       (error: unknown) =>
         error instanceof BrowserControlError &&
-        error.code === "not_session_owner"
+        error.code === "session_not_found"
     );
 
     // With control, the click is dispatched and recorded as the person's own step.
     fakeRuntime.clicks = 0;
     const applied = await applyInput({
+      generation: fakeRuntime.binding,
       caller: ownerA,
       sessionId: session.id,
       command: { kind: "click", x: 100, y: 30 },
@@ -586,7 +618,7 @@ describe("who may control a session", () => {
       1,
       "the click reached the runtime exactly once"
     );
-    const events = await listEvents(ORG_A, session.id, 20);
+    const events = await listEvents(ORG_A, session.id, OWNER, 20);
     assert.ok(
       events.some(
         (event) => event.kind === "human_click" && event.actor === "human"
@@ -607,7 +639,7 @@ describe("who may control a session", () => {
     });
     fakeRuntime.live = false;
     fakeRuntime.crashed = "page_crashed";
-    const broken = await findBroken(ORG_A);
+    const broken = await findBroken(ORG_A, OWNER);
     assert.equal(broken.length, 1);
     assert.equal(broken[0].reason, "page_crashed");
     // A person cannot drive a session whose browser is gone.
@@ -619,6 +651,7 @@ describe("who may control a session", () => {
     await assert.rejects(
       () =>
         applyInput({
+          generation: fakeRuntime.binding,
           caller: ownerA,
           sessionId: session.id,
           command: { kind: "type", text: "x" },
@@ -640,14 +673,14 @@ describe("who may control a session", () => {
       sessionId: session.id,
       action: "start",
     });
-    fakeRuntime.live = false;
+    fakeRuntime.crashed = "page_crashed";
 
     const recovered = await recoverSession({
       caller: ownerA,
       sessionId: session.id,
     });
     assert.equal(recovered.session.status, "ready");
-    const events = await listEvents(ORG_A, session.id, 30);
+    const events = await listEvents(ORG_A, session.id, OWNER, 30);
     assert.ok(events.some((event) => event.kind === "session_recovered"));
 
     // A launch that fails leaves the record failed with a reason, never "recovered".
@@ -658,9 +691,12 @@ describe("who may control a session", () => {
       (error: unknown) =>
         error instanceof BrowserControlError && error.code === "recovery_failed"
     );
-    assert.equal((await getSession(ORG_A, session.id))?.status, "failed");
     assert.equal(
-      (await getSession(ORG_A, session.id))?.lastError,
+      (await getSession(ORG_A, session.id, OWNER))?.status,
+      "failed"
+    );
+    assert.equal(
+      (await getSession(ORG_A, session.id, OWNER))?.lastError,
       "launch_failed"
     );
     fakeRuntime.openFails = false;
@@ -719,7 +755,8 @@ function storagePhases(failCommitAt = -1) {
   let count = 0;
   return async <T>(work: () => Promise<T>): Promise<T> => {
     const number = ++count;
-    requireNoActivePhase();
+    // biome-ignore lint/suspicious/noMisplacedAssertion: This assertion runs during the Vitest case through its fixture or conditional wrapper.
+    assert.equal(commanderActiveDb(), null);
     const lifetime = { active: true };
     try {
       return await holder.db.transaction(async (tx) => {
@@ -767,7 +804,7 @@ test("streamed browser control commits storage phases while runtime operations r
     holder.requireScope = false;
   }
   assert.deepEqual(
-    (await listEvents(ORG_A, session.id)).map((event) => event.kind),
+    (await listEvents(ORG_A, session.id, OWNER)).map((event) => event.kind),
     ["session_started", "session_stopped"]
   );
 });
@@ -787,7 +824,7 @@ test("a failed browser settlement commit returns no success and rolls back both 
           caller: ownerA,
           sessionId: session.id,
           action: "start",
-          runDb: storagePhases(2),
+          runDb: storagePhases(3),
         })
       ),
       /synthetic_commit_failure/
@@ -795,6 +832,208 @@ test("a failed browser settlement commit returns no success and rolls back both 
   } finally {
     holder.requireScope = false;
   }
-  assert.equal((await getSession(ORG_A, session.id))?.status, "created");
-  assert.deepEqual(await listEvents(ORG_A, session.id), []);
+  assert.equal((await getSession(ORG_A, session.id, OWNER))?.status, "created");
+  assert.deepEqual(await listEvents(ORG_A, session.id, OWNER), []);
+});
+
+test("a late input cannot execute after the other worker returns control during reattachment", async () => {
+  const row = await createSession({ organizationId: ORG_A, ownerId: OWNER });
+  const ref = { caller: ownerA, sessionId: row.id };
+  await controlSession({ ...ref, action: "start" });
+  await controlSession({ ...ref, action: "take_over" });
+  fakeRuntime.live = false;
+  fakeRuntime.clicks = 0;
+  vi.stubEnv("BROWSER_CDP_URL", "ws://127.0.0.1:1/fixture");
+  fakeRuntime.reattach = async () => {
+    await controlSession({ ...ref, action: "return_control" });
+    fakeRuntime.live = true;
+    return { ok: true, adopted: "existing_tab" };
+  };
+  try {
+    await assert.rejects(
+      () =>
+        applyInput({
+          ...ref,
+          generation: fakeRuntime.binding,
+          command: { kind: "click", x: 8, y: 9 },
+        }),
+      /session_changed/
+    );
+    assert.equal(fakeRuntime.clicks, 0);
+  } finally {
+    fakeRuntime.reattach = null;
+    fakeRuntime.live = true;
+    vi.unstubAllEnvs();
+  }
+});
+
+test("an in-flight agent dispatch excludes takeover and duplicate dispatch until settlement", async () => {
+  const row = await createSession({ organizationId: ORG_A, ownerId: OWNER });
+  const ref = { caller: ownerA, sessionId: row.id };
+  await controlSession({ ...ref, action: "start" });
+  await reserveBrowserStep(ownerA, row.id);
+  await assert.rejects(
+    () => controlSession({ ...ref, action: "take_over" }),
+    /action_in_progress/
+  );
+  await assert.rejects(
+    () => reserveBrowserStep(ownerA, row.id),
+    /action_in_progress/
+  );
+  await finishBrowserStep(ORG_A, row.id, OWNER);
+  assert.equal(
+    (await controlSession({ ...ref, action: "take_over" })).session.status,
+    "taken_over"
+  );
+  await assert.rejects(
+    () => reserveBrowserStep(ownerA, row.id),
+    /session_changed/
+  );
+});
+
+test("failed remote termination blocks access without claiming closure and allows only a cleanup retry", async () => {
+  const row = await createSession({ organizationId: ORG_A, ownerId: OWNER });
+  const ref = { caller: ownerA, sessionId: row.id };
+  await controlSession({ ...ref, action: "start" });
+  vi.stubEnv("BROWSER_CDP_URL", "");
+  try {
+    fakeRuntime.live = false;
+    await assert.rejects(
+      () => controlSession({ ...ref, action: "stop" }),
+      /termination_unconfirmed/
+    );
+    const pending = await getSession(ORG_A, row.id, OWNER);
+    assert.equal(pending?.status, "stopping");
+    assert.equal(pending?.endedAt, null);
+    assert.ok(pending);
+    assert.equal(agentMayAct(pending).ok, false);
+    await assert.rejects(() => recoverSession(ref), /cannot_recover/);
+    fakeRuntime.live = true;
+    fakeRuntime.closeConfirmed = false;
+    await assert.rejects(
+      () => controlSession({ ...ref, action: "stop" }),
+      /termination_unconfirmed/
+    );
+    assert.equal(
+      (await listEvents(ORG_A, row.id, OWNER)).some(
+        (e) => e.kind === "session_stopped"
+      ),
+      false
+    );
+    fakeRuntime.closeConfirmed = true;
+    assert.equal(
+      (await controlSession({ ...ref, action: "stop" })).session.status,
+      "stopped"
+    );
+  } finally {
+    fakeRuntime.closeConfirmed = true;
+    fakeRuntime.live = true;
+    vi.unstubAllEnvs();
+  }
+});
+
+test("only one simultaneous starter claims the tab before launch", async () => {
+  const session = await createSession({
+    organizationId: ORG_A,
+    ownerId: OWNER,
+  });
+  const start = () =>
+    controlSession({ caller: ownerA, sessionId: session.id, action: "start" });
+  const results = await Promise.allSettled([start(), start()]);
+  assert.equal(
+    results.filter((result) => result.status === "fulfilled").length,
+    1
+  );
+  assert.deepEqual(
+    (await listEvents(ORG_A, session.id, OWNER)).map((event) => event.kind),
+    ["session_started"]
+  );
+  assert.equal((await getSession(ORG_A, session.id, OWNER))?.status, "ready");
+});
+
+test("recovery cannot reuse a stale handle when closing it was not confirmed", async () => {
+  const session = await createSession({
+    organizationId: ORG_A,
+    ownerId: OWNER,
+  });
+  const ref = { caller: ownerA, sessionId: session.id };
+  await controlSession({ ...ref, action: "start" });
+  const prior = await sessionTarget(ORG_A, session.id, OWNER);
+  fakeRuntime.mismatch = true;
+  fakeRuntime.closeConfirmed = false;
+  try {
+    await assert.rejects(() => recoverSession(ref), /termination_unconfirmed/);
+    assert.equal(
+      (await getSession(ORG_A, session.id, OWNER))?.status,
+      "stopping"
+    );
+    assert.equal(fakeRuntime.binding, prior);
+    assert.equal(
+      (await listEvents(ORG_A, session.id, OWNER)).some(
+        (e) => e.kind === "session_recovered"
+      ),
+      false
+    );
+  } finally {
+    fakeRuntime.mismatch = false;
+    fakeRuntime.closeConfirmed = true;
+  }
+});
+test("resuming a human session requires a new takeover and rejects input from its old frame", async () => {
+  const session = await createSession({
+    organizationId: ORG_A,
+    ownerId: OWNER,
+  });
+  const ref = { caller: ownerA, sessionId: session.id };
+  await controlSession({ ...ref, action: "start" });
+  await controlSession({ ...ref, action: "take_over" });
+  const generation = fakeRuntime.binding;
+  const replacement = await recoverSession(ref);
+  assert.equal(replacement.session.status, "paused");
+  await controlSession({ ...ref, action: "take_over" });
+  fakeRuntime.clicks = 0;
+  await assert.rejects(
+    () =>
+      applyInput({
+        ...ref,
+        generation,
+        command: { kind: "click", x: 15, y: 25 },
+      }),
+    /session_changed/
+  );
+  assert.equal(fakeRuntime.clicks, 0);
+});
+
+test("expiry blocks access and retries cleanup before recording an ended session", async () => {
+  const row = await createSession({ organizationId: ORG_A, ownerId: OWNER });
+  await controlSession({ caller: ownerA, sessionId: row.id, action: "start" });
+  await pg.query(
+    `update "BrowserSession" set "expiresAt" = now() - interval '1 minute' where id = $1`,
+    [row.id]
+  );
+  fakeRuntime.closeConfirmed = false;
+  try {
+    assert.equal(await expireDueSessions(ORG_A, OWNER), 0);
+    const waiting = await getSession(ORG_A, row.id, OWNER);
+    assert.equal(waiting?.status, "stopping");
+    assert.equal(waiting?.endedAt, null);
+    assert.equal(
+      (await listEvents(ORG_A, row.id, OWNER)).at(-1)?.kind,
+      "cleanup_pending"
+    );
+    assert.equal(await expireDueSessions(ORG_A, OWNER), 0);
+    fakeRuntime.closeConfirmed = true;
+    await pg.query(
+      `update "BrowserSession" set "lastSeenAt" = now() - interval '2 minutes' where id = $1`,
+      [row.id]
+    );
+    assert.equal(await expireDueSessions(ORG_A, OWNER), 1);
+    assert.equal((await getSession(ORG_A, row.id, OWNER))?.status, "expired");
+    assert.equal(
+      (await listEvents(ORG_A, row.id, OWNER)).at(-1)?.kind,
+      "session_expired"
+    );
+  } finally {
+    fakeRuntime.closeConfirmed = true;
+  }
 });

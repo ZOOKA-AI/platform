@@ -70,6 +70,7 @@ async function GETHandler(request: Request) {
     }
     const page = await listTaskPage({
       organizationId: callerOrganizationId(caller),
+      viewerUserId: caller.kind === "owner" ? caller.userId : null,
       status: query.data.status,
       limit: query.data.limit ?? 25,
       cursor,
@@ -111,6 +112,7 @@ async function POSTHandler(request: Request) {
     request,
     z
       .object({
+        displayedOrganizationId: z.string().min(1).max(200).optional(),
         title: fields.shortText,
         instruction: fields.body,
         ownerAgentId: fields.id.nullish(),
@@ -127,9 +129,19 @@ async function POSTHandler(request: Request) {
   if (!parsed.ok) {
     return badRequest(parsed.reason);
   }
+  if (parsed.data.displayedOrganizationId !== callerOrganizationId(caller)) {
+    return json(
+      {
+        error: "workspace_selection_changed",
+        reason: "workspace_selection_changed",
+      },
+      409
+    );
+  }
   const task = await createTask({
     organizationId: callerOrganizationId(caller),
     title: parsed.data.title,
+    actorUserId: caller.userId,
     instruction: parsed.data.instruction,
     ownerAgentId: parsed.data.ownerAgentId ?? null,
     priority: parsed.data.priority ?? "normal",

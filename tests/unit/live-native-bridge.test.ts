@@ -5,6 +5,7 @@ import { detectMediaSupport, supportNotice } from "@/lib/live/media-support";
 import {
   ANDROID_APP_URL,
   createNativeScreenBridge,
+  createNativeScreenSession,
   getNativePort,
   type NativePort,
   parseNativeMessage,
@@ -54,6 +55,21 @@ describe("detecting the app", () => {
 });
 
 describe("messages from the app", () => {
+  test("exposes device diagnostics only after an explicit native capability", () => {
+    assert.deepEqual(parseNativeMessage({ type: "hello", deviceCheck: true }), {
+      type: "hello",
+      screen: false,
+      deviceCheck: true,
+    });
+    assert.deepEqual(
+      parseNativeMessage({ type: "hello", deviceCheck: "true" }),
+      { type: "hello", screen: false }
+    );
+    assert.equal(
+      parseNativeMessage({ type: "task:device", details: "private" }),
+      null
+    );
+  });
   test("only known shapes are accepted, from strings or objects", () => {
     assert.deepEqual(
       parseNativeMessage('{"type":"hello","screen":true,"version":"1.0.3"}'),
@@ -82,8 +98,8 @@ describe("driving the app's screen capture", () => {
     const port = fakePort();
     const bridge = createNativeScreenBridge(port, () => undefined);
     bridge.hello();
-    bridge.start("wss://example.livekit.cloud", "token-123");
-    bridge.stop();
+    bridge.start("wss://example.livekit.cloud", "fixture", "doc:1");
+    bridge.stop("doc:1");
     assert.deepEqual(
       port.sent.map((raw) => JSON.parse(raw)),
       [
@@ -91,9 +107,10 @@ describe("driving the app's screen capture", () => {
         {
           type: "screen:start",
           url: "wss://example.livekit.cloud",
-          token: "token-123",
+          token: "fixture",
+          requestId: "doc:1",
         },
-        { type: "screen:stop" },
+        { type: "screen:stop", requestId: "doc:1" },
       ]
     );
   });
@@ -123,6 +140,175 @@ describe("driving the app's screen capture", () => {
     assert.equal(onMessage.mock.calls.length, 1);
     bridge.dispose();
     assert.equal(port.onmessage, null);
+  });
+});
+
+describe("native screen share lifecycle", () => {
+  const target = { url: "wss://room.example.test", token: "fixture" };
+
+  function mount(port = fakePort(), screenDocument = "doc") {
+    const state = vi.fn();
+    const message = vi.fn();
+    const session = createNativeScreenSession(port, message, state);
+    port.emit({ type: "hello", screen: true, screenDocument });
+    const sent = () => port.sent.map((raw) => JSON.parse(raw));
+    const id = (): string => sent().at(-1)?.requestId;
+    const reply = (status: string, requestId = id()) =>
+      port.emit({ type: "screen", state: status, requestId });
+    return { state, message, session, port, sent, id, reply };
+  }
+
+  test("older apps without scoped replies cannot request a token", async () => {
+    const { port, session, message } = mount();
+    port.emit({ type: "hello", screen: true, version: "1.0.3" });
+    const load = vi.fn(async () => target);
+    await session.start(load);
+    assert.equal(load.mock.calls.length, 0);
+    assert.equal(message.mock.calls.at(-1)?.[0].screen, false);
+    assert.equal(message.mock.calls.at(-1)?.[0].screenDocument, undefined);
+    assert.deepEqual(port.sent, []);
+  });
+
+  test("only starts once across token lookup, permission and connection", async () => {
+    const { session, sent, id, state, reply } = mount();
+    const pending = Promise.withResolvers<typeof target>();
+    const load = vi.fn(() => pending.promise);
+    const first = session.start(load);
+    await session.start(load);
+    assert.deepEqual(state.mock.calls, [["starting"]]);
+    pending.resolve(target);
+    await first;
+    await session.start(load);
+    reply("started");
+    reply("started");
+    await session.start(load);
+    assert.equal(load.mock.calls.length, 1);
+    assert.match(id(), /^doc:\d+$/);
+    assert.deepEqual(sent(), [
+      { type: "screen:start", ...target, requestId: id() },
+    ]);
+    assert.deepEqual(state.mock.calls, [["starting"], ["active"]]);
+  });
+
+  test("late errors cannot disable stop and duplicate stops await the same receipt", async () => {
+    const { session, sent, id, state, reply } = mount();
+    const load = vi.fn(async () => target);
+    await session.start(load);
+    const requestId = id();
+    reply("started");
+    reply("error");
+    await session.start(load);
+    session.stop();
+    session.stop();
+    reply("started");
+    reply("error");
+    assert.equal(load.mock.calls.length, 1);
+    assert.deepEqual(sent().slice(1), [{ type: "screen:stop", requestId }]);
+    assert.deepEqual(state.mock.calls, [["starting"], ["active"]]);
+    reply("stopped");
+    reply("started");
+    assert.deepEqual(state.mock.calls.at(-1), ["idle"]);
+  });
+
+  test("stop invalidates a delayed token even after a new share starts", async () => {
+    const { session, sent, id, state, reply } = mount();
+    const pending = Promise.withResolvers<typeof target>();
+    const first = session.start(() => pending.promise);
+    session.stop();
+    await session.start(async () => target);
+    reply("started");
+    pending.resolve({ ...target, token: "stale" });
+    await first;
+    assert.deepEqual(sent(), [
+      { type: "screen:start", ...target, requestId: id() },
+    ]);
+    assert.deepEqual(state.mock.calls.at(-1), ["active"]);
+  });
+
+  test("cancelling a pending permission ignores late started until Android confirms stop", async () => {
+    const { session, state, reply, id, sent } = mount();
+    await session.start(async () => target);
+    const requestId = id();
+    session.stop();
+    reply("started");
+    assert.deepEqual(sent().at(-1), { type: "screen:stop", requestId });
+    assert.deepEqual(state.mock.calls, [["starting"]]);
+    reply("stopped");
+    assert.deepEqual(state.mock.calls.at(-1), ["idle"]);
+  });
+
+  test("failed starts and denied permissions allow retry", async () => {
+    const { session, state, reply, sent } = mount();
+    await assert.rejects(
+      session.start(async () => {
+        throw new Error("unavailable");
+      }),
+      /unavailable/
+    );
+    await session.start(async () => target);
+    reply("error");
+    await session.start(async () => target);
+    reply("stopped");
+    assert.equal(sent().length, 2);
+    assert.deepEqual(state.mock.calls.at(-1), ["idle"]);
+  });
+
+  test("disposal drops stale token failures and late native events", async () => {
+    const { port, session, state } = mount();
+    const pending = Promise.withResolvers<typeof target>();
+    const last = session.start(() => pending.promise);
+    session.dispose();
+    port.emit({ type: "screen", state: "started" });
+    pending.reject(new Error("stale"));
+    await last;
+    assert.deepEqual(port.sent, []);
+    assert.deepEqual(state.mock.calls, [["starting"]]);
+  });
+
+  test("changing rooms in one document stops the old capture and isolates replies", async () => {
+    const old = mount();
+    await old.session.start(async () => target);
+    const prior = old.id();
+    old.reply("started");
+    old.session.dispose();
+    assert.deepEqual(old.sent().at(-1), {
+      type: "screen:stop",
+      requestId: prior,
+    });
+    const next = mount(old.port);
+    await next.session.start(async () => ({ ...target, token: "second-room" }));
+    assert.notEqual(next.id(), prior);
+    next.port.emit({ type: "screen", state: "started" });
+    next.reply("started", prior);
+    next.reply("error", prior);
+    assert.deepEqual(next.state.mock.calls, [["starting"]]);
+    next.reply("started");
+    next.reply("stopped", prior);
+    assert.deepEqual(next.state.mock.calls, [["starting"], ["active"]]);
+  });
+
+  test("a replacement document discards pending loads and prior acknowledgements", async () => {
+    const { session, port, state, sent, reply, id } = mount();
+    const pending = Promise.withResolvers<typeof target>();
+    const first = session.start(() => pending.promise);
+    port.emit({ type: "hello", screen: true, screenDocument: "new" });
+    pending.resolve(target);
+    await first;
+    assert.deepEqual(sent(), []);
+    await session.start(async () => target);
+    assert.match(id(), /^new:/);
+    reply("started", id().replace("new:", "doc:"));
+    assert.deepEqual(state.mock.calls.at(-1), ["starting"]);
+    reply("started");
+    port.emit({
+      type: "hello",
+      screen: true,
+      screenDocument: "new",
+      deviceCheck: true,
+    });
+    assert.deepEqual(state.mock.calls.at(-1), ["active"]);
+    port.emit({ type: "hello", screen: true, screenDocument: "replacement" });
+    assert.deepEqual(state.mock.calls.at(-1), ["idle"]);
   });
 });
 

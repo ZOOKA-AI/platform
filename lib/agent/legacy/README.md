@@ -8,7 +8,7 @@ behavior and create another path to maintain without adding a capability the
 current chat flow lacks.
 
 The existing chat route remains the single agent path:
-`app/(chat)/api/chat/route.ts`. It derives `userId` and `organizationId` from
+`app/api/chat/route.ts`. It derives `userId` and `organizationId` from
 the authenticated workspace context, uses the existing memory service, and
 continues to persist chat messages through `saveMessages`. No separate message
 store, memory table, or token wallet is needed.

@@ -14,7 +14,9 @@ const {
   isGoogleDriveConfigured: vi.fn(),
 }));
 
-vi.mock("@/lib/auth/workspace", () => ({ getWorkspaceContext }));
+vi.mock("@/lib/auth/workspace", () => ({
+  requireWorkspaceRole: getWorkspaceContext,
+}));
 vi.mock("@/lib/integrations/live-status", () => ({ getLiveIntegrationStatus }));
 vi.mock("@/lib/integrations/executable", () => ({ executableProviders }));
 vi.mock("@/lib/integrations/google-drive/server", () => ({
@@ -22,6 +24,13 @@ vi.mock("@/lib/integrations/google-drive/server", () => ({
 }));
 vi.mock("@/lib/db/request-tenant", () => ({
   withRequestTenantHandler: (handler: unknown) => handler,
+}));
+vi.mock("@/lib/db/tenant-client", () => ({
+  runInTenantPhase: async (_actor: unknown, work: () => Promise<unknown>) =>
+    work(),
+}));
+vi.mock("@/lib/integrations/db-phase", () => ({
+  integrationDbPhases: () => (work: () => Promise<unknown>) => work(),
 }));
 
 import { GET } from "@/app/api/integrations/smart-connect/route";
@@ -59,7 +68,7 @@ beforeEach(() => {
   getWorkspaceContext.mockResolvedValue({
     organizationId: "org-a",
     role: "owner",
-    user: { id: "u" },
+    user: { id: "u", type: "regular" },
   });
   getLiveIntegrationStatus.mockResolvedValue({
     connected: new Set(),
@@ -117,7 +126,8 @@ describe("connectors directory", () => {
     );
     expect(response.status).toBe(200);
     const body = await response.json();
-    expect(body.canTest).toBe(false);
+    expect(body.canTest).toBe(true);
+    expect(body.displayedOrganizationId).toBe("org-b");
     expect(body.upcoming).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ providerId: "google_business" }),

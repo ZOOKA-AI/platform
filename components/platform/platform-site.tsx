@@ -15,6 +15,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { LanguageToggle } from "@/components/language-toggle";
+import { BrandLinkNavigation } from "@/components/marketing/brand-link-profile";
+import { EcosystemCards } from "@/components/marketing/ecosystem-cards";
 import type { Lang } from "@/lib/i18n";
 import { platformAreas, readinessItems } from "@/lib/platform-navigation";
 import styles from "./platform.module.css";
@@ -294,6 +296,10 @@ export function PlatformSite({
                 })}
               </div>
             </section>
+            <div className={styles.contentSection}>
+              <EcosystemCards lang={lang} />
+              <BrandLinkNavigation lang={lang} />
+            </div>
             <section className={styles.workflow}>
               <div>
                 <span className={styles.eyebrow}>

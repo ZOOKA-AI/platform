@@ -66,6 +66,7 @@ describe.skipIf(!enabled)("agent browser tools against real Chromium", () => {
     const evidence = await listEvidence(
       organizationId,
       String(navigated.sessionId),
+      userId,
       10
     );
     const captured = evidence.find((row) => row.id === evidenceId);

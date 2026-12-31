@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { PANEL_PROVIDERS, safeReturnPath } from "@/lib/agent/connector-status";
-import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import { CONNECTOR_SPECS } from "@/lib/integrations/connectors/registry";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { executableProviders } from "@/lib/integrations/executable";
 import { isGoogleDriveConfigured } from "@/lib/integrations/google-drive/server";
 import { getLiveIntegrationStatus } from "@/lib/integrations/live-status";
@@ -115,9 +115,9 @@ function tokenHint(providerId: string) {
  * scopes its consent screen asks for, whether a read-only grant exists, and the stored status.
  * No credential, token or secret is read into the response; templates hold placeholders only.
  */
-async function GETImpl(request: Request) {
-  const context = await getWorkspaceContext();
-  if (!context) {
+export async function GET(request: Request) {
+  const context = await requireWorkspaceRole("member");
+  if (!context || context.user.type !== "regular") {
     return NextResponse.json(
       { error: "unauthorized" },
       { status: 401, headers: { "cache-control": "no-store" } }
@@ -127,16 +127,22 @@ async function GETImpl(request: Request) {
   const returnTo = safeReturnPath(url.searchParams.get("returnTo"));
   const googleConfigured = isGoogleDriveConfigured();
   const directory = directoryProviders();
+  const runDb = integrationDbPhases({
+    organizationId: context.organizationId,
+    userId: context.user.id,
+  });
   const status = await getLiveIntegrationStatus(context.organizationId, {
     googleConfigured,
+    runDb,
   });
-  const executable = await executableProviders(
-    context.organizationId,
-    context.user.id
+  const executable = await runDb(() =>
+    executableProviders(context.organizationId, context.user.id)
   );
   return NextResponse.json(
     {
-      canTest: context.role === "owner" || context.role === "admin",
+      displayedOrganizationId: context.organizationId,
+      canTest: true,
+      scope: "user",
       stored: {
         connected: [...status.connected],
         needsReconnect: [...status.needsReconnect],
@@ -176,5 +182,3 @@ async function GETImpl(request: Request) {
     { headers: { "cache-control": "no-store" } }
   );
 }
-
-export const GET = withRequestTenantHandler(GETImpl);

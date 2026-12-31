@@ -84,6 +84,9 @@ describe("an assigned tool runs", () => {
     const response = await POST(post({ tool: "github_repo_inspect" }));
     assert.equal(response.status, 200);
     assert.deepEqual(holder.ran, ["github_repo_inspect"]);
+    const body = await response.json();
+    assert.equal(JSON.stringify(body).includes("private"), false);
+    assert.equal("report" in body, false);
   });
 
   test("an agent assigned that tool may run it", async () => {

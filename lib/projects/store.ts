@@ -383,12 +383,14 @@ export async function listProjectAgents(
 
 export async function listProjectTasks(input: {
   organizationId: string;
+  viewerUserId?: string | null;
   projectId: string;
   limit?: number;
 }) {
   return db
     .select({
       id: agentTask.id,
+      actorUserId: agentTask.actorUserId,
       title: agentTask.title,
       status: agentTask.status,
       ownerAgentId: agentTask.ownerAgentId,
@@ -424,6 +426,7 @@ export interface ProjectExecutionRow {
 /** Execution evidence for a project, read through its tasks rather than copied to a second place. */
 export async function listProjectExecutions(input: {
   organizationId: string;
+  viewerUserId?: string | null;
   projectId: string;
   limit?: number;
 }): Promise<ProjectExecutionRow[]> {

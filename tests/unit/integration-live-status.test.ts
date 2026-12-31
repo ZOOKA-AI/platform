@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { connectorActorPhase } from "../support/connector-actor";
 
 const { getOAuthConnection, isN8nConnected, listWorkspaceIntegrations } =
   vi.hoisted(() => ({
@@ -7,6 +8,9 @@ const { getOAuthConnection, isN8nConnected, listWorkspaceIntegrations } =
     listWorkspaceIntegrations: vi.fn(),
   }));
 
+vi.mock("@/lib/integrations/tiktok/store", () => ({
+  getTiktokConnectionView: async () => ({ connected: false }),
+}));
 vi.mock("@/lib/integrations/n8n/store", () => ({ isN8nConnected }));
 vi.mock("@/lib/integrations/catalog", () => ({ listWorkspaceIntegrations }));
 vi.mock("@/lib/integrations/google-drive/server", () => ({
@@ -32,9 +36,13 @@ describe("n8n connection status in the directory", () => {
 
     const status = await getLiveIntegrationStatus("workspace-1", {
       googleConfigured: false,
+      runDb: connectorActorPhase("workspace-1"),
     });
 
-    expect(isN8nConnected).toHaveBeenCalledWith("workspace-1");
+    expect(isN8nConnected).toHaveBeenCalledWith(
+      "workspace-1",
+      "synthetic-user"
+    );
     expect(status.connected.has("n8n")).toBe(true);
     expect(status.needsReconnect.has("n8n")).toBe(false);
   });
@@ -44,6 +52,7 @@ describe("n8n connection status in the directory", () => {
 
     const status = await getLiveIntegrationStatus("workspace-1", {
       googleConfigured: false,
+      runDb: connectorActorPhase("workspace-1"),
     });
 
     expect(status.connected.has("n8n")).toBe(false);
@@ -60,6 +69,7 @@ it("keeps new Meta and LinkedIn grants visible without a catalog row", async () 
 
   const status = await getLiveIntegrationStatus("workspace-1", {
     googleConfigured: false,
+    runDb: connectorActorPhase("workspace-1"),
   });
 
   expect([...status.connected]).toEqual(["meta", "linkedin"]);

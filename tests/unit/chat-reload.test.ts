@@ -3,6 +3,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PATCH } from "@/app/(chat)/api/chat/[id]/denial/route";
 import { GET } from "@/app/(chat)/api/chat/[id]/stream/route";
 import { Chat } from "@/components/chat";
+import {
+  checkReturningConnection,
+  rememberLastUserMessage,
+  savePendingTask,
+} from "@/lib/agent/pending-task";
 import { rebuildApprovalHistory } from "@/lib/ai/approval-history";
 import type { ChatMessage } from "@/lib/types";
 import { createClientComponentRoot } from "../support/client-component-dom";
@@ -28,6 +33,7 @@ const fixture = vi.hoisted(() => ({
     options?: { headers: Record<string, string> }
   ) => Promise<void>,
   status: "",
+  visibility: "private",
 }));
 vi.mock("@/lib/auth/workspace", () => ({
   getWorkspaceContext: async () => ({
@@ -128,7 +134,10 @@ vi.mock("@/components/sidebar-history", () => ({
 vi.mock("@/components/toast", () => ({ toast: fixture.notice }));
 vi.mock("@/hooks/use-artifact", () => ({ useArtifactSelector: () => false }));
 vi.mock("@/hooks/use-chat-visibility", () => ({
-  useChatVisibility: () => ({ visibilityType: "private" }),
+  useActiveChatVisibility: () => ({
+    visibilityType: fixture.visibility,
+    refreshChatHistory: vi.fn(async () => undefined),
+  }),
 }));
 vi.mock("@/hooks/use-guest-quota", () => ({ useGuestQuota: () => ({}) }));
 vi.mock("@/hooks/use-voice-mode", () => ({
@@ -180,7 +189,7 @@ function getReply(path: string) {
     params: Promise.resolve({ id: chatId }),
   });
 }
-async function mount(history: unknown[] = [user]) {
+async function mount(history: unknown[] = [user], autoResume = true) {
   await root.render(
     createElement(
       StrictMode,
@@ -190,7 +199,7 @@ async function mount(history: unknown[] = [user]) {
         initialMessages: history as ChatMessage[],
         initialChatModel: "test",
         initialVisibilityType: "private",
-        autoResume: true,
+        autoResume,
         isReadonly: false,
       })
     )
@@ -204,6 +213,7 @@ async function advance(ms: number) {
 beforeEach(async () => {
   vi.clearAllMocks();
   fetchMock.mockReset();
+  fixture.visibility = "private";
   vi.stubEnv("REDIS_URL", "");
   fixture.headers.mockResolvedValue({ "X-Zooka-Push": "test-ticket" });
   fixture.owner.mockResolvedValue({ userId: "actor" });
@@ -241,6 +251,28 @@ afterEach(async () => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+});
+
+it("sends the confirmed visibility chosen after mounting the new chat", async () => {
+  await mount([], false);
+  fixture.visibility = "public";
+  await mount([], false);
+  fetchMock.mockResolvedValueOnce(
+    Response.json({ code: "rate_limit:chat" }, { status: 429 })
+  );
+  await act(async () => {
+    await fixture.send({
+      role: "user",
+      parts: [{ type: "text", text: "First message" }],
+    });
+  });
+  const request = fetchMock.mock.calls.find(
+    ([, init]) => init?.method === "POST"
+  );
+  expect(request).toBeDefined();
+  expect(JSON.parse(String(request?.[1]?.body)).selectedVisibilityType).toBe(
+    "public"
+  );
 });
 
 it("resumes after a reload mid-run through HTTP 204 and a late DB commit without repeating the POST", async () => {
@@ -738,4 +770,90 @@ it("keeps the original code scope on manual retries without attaching it to an o
   const next = new Headers(fetchMock.mock.calls.at(-1)?.[1]?.headers);
   expect(next.has("x-zooka-document-author")).toBe(false);
   expect(next.has("x-zooka-document-workspace")).toBe(false);
+});
+
+function connectorStorage() {
+  const values = new Map<string, string>();
+  Object.defineProperty(window, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    },
+  });
+}
+
+it.each([false, true])(
+  "actual Chat supersedes a pending OAuth request when sending (fileOnly=%s)",
+  async (fileOnly) => {
+    connectorStorage();
+    await mount([user, saved]);
+    rememberLastUserMessage(chatId, "Old request", "old-message");
+    savePendingTask(chatId, "gmail");
+    fetchMock.mockResolvedValue(
+      Response.json({ code: "rate_limit:chat" }, { status: 429 })
+    );
+    await act(async () => {
+      await fixture.send({
+        role: "user",
+        parts: fileOnly
+          ? [
+              {
+                type: "file",
+                mediaType: "image/png",
+                url: "https://fixture.invalid/image.png",
+                filename: "image.png",
+              },
+            ]
+          : [{ type: "text", text: "New request" }],
+      });
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    if (fileOnly) {
+      expect(savePendingTask(chatId, "gmail")).toBeNull();
+    } else {
+      expect(savePendingTask(chatId, "gmail")).toMatchObject({
+        text: "New request",
+      });
+    }
+  }
+);
+
+it("actual retry invalidates a slow OAuth probe before regeneration settles", async () => {
+  connectorStorage();
+  vi.stubGlobal("navigator", { onLine: true, userAgent: "test" });
+  await mount([user, saved]);
+  fetchMock.mockResolvedValue(
+    Response.json({ code: "rate_limit:chat" }, { status: 429 })
+  );
+  await act(async () => {
+    await fixture.send({
+      role: "user",
+      parts: [{ type: "text", text: "Current request" }],
+    });
+  });
+  expect(fixture.status).toBe("error");
+  savePendingTask(chatId, "gmail");
+  let finish: ((response: Response) => void) | undefined;
+  fetchMock.mockImplementation(async (url) => {
+    if (String(url).endsWith("/probe")) {
+      return new Promise<Response>((resolve) => {
+        finish = resolve;
+      });
+    }
+    return Response.json({ code: "rate_limit:chat" }, { status: 429 });
+  });
+  const checking = checkReturningConnection(chatId, "google_drive");
+  await act(async () => {
+    fixture.retry();
+  });
+  if (!finish) {
+    throw new Error("Probe did not start");
+  }
+  finish(Response.json({ providerId: "gmail", state: "VERIFIED", ok: true }));
+  expect(await checking).toMatchObject({ verified: true, task: null });
+  expect(
+    fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/probe"))
+  ).toHaveLength(1);
 });

@@ -4,14 +4,21 @@ import { PGlite } from "@electric-sql/pglite";
 import { sql as dbSql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { applyTaskActorFixture } from "../helpers/task-actor-schema";
 
 const state = vi.hoisted(() => ({
   db: null as unknown,
   pg: null as PGlite | null,
   agent: { id: "agent", organizationId: "workspace-a" } as object | null,
   materialiseDueSchedules: vi.fn(),
+  schedules: [] as Array<{
+    id: string;
+    organizationId: string;
+    actorUserId: string | null;
+  }>,
   runTask: vi.fn(),
   scopes: [] as string[],
+  actors: [] as (string | null)[],
   failedRunError: null as unknown,
   terminalDetail: null as unknown,
   failQueueScan: false,
@@ -56,9 +63,11 @@ vi.mock("@/lib/agents/commander-scope", async () => {
   return {
     withCommanderScope: (
       organizationId: string,
-      work: () => Promise<unknown>
+      work: () => Promise<unknown>,
+      userId: string | null = null
     ) => {
       state.scopes.push(organizationId);
+      state.actors.push(userId);
       return runWithCommanderDb(state.db, work);
     },
   };
@@ -142,6 +151,9 @@ vi.mock("@/lib/db/platform-client", () => ({
         state.terminalDetail = values[1];
         return [];
       }
+      if (text.includes('from "AgentSchedule"')) {
+        return state.schedules;
+      }
       if (text.includes('from "AgentTask"')) {
         if (state.failQueueScan) {
           throw new Error("private_marker_must_not_escape");
@@ -175,6 +187,7 @@ import type { WorkerOutcome } from "@/lib/agents/worker";
 
 const ORG_A = "workspace-a";
 const ORG_B = "workspace-b";
+const ACTOR = "aaaaaaaa-1111-4111-8111-111111111111";
 let pg: PGlite;
 
 beforeAll(async () => {
@@ -182,13 +195,14 @@ beforeAll(async () => {
   pg = new PGlite();
   state.pg = pg;
   await pg.exec(`CREATE TABLE "AgentExecution" (
-    id text, "taskId" text, "organizationId" text, tool text, status text, "leaseExpiresAt" timestamptz
+    id text, "taskId" uuid, "organizationId" varchar(64), tool text, status text, "leaseExpiresAt" timestamptz
   )`);
   state.db = drizzle(pg);
   for (const name of [
     "0027_agent_command_center.sql",
     "pending/0028_agent_tenant_scope.sql",
     "pending/0038_schedule_and_agent_model.sql",
+    "pending/0041_workspace_projects.sql",
   ]) {
     const migration = readFileSync(
       join(process.cwd(), "lib/db/migrations", name),
@@ -200,12 +214,14 @@ beforeAll(async () => {
       }
     }
   }
+  await applyTaskActorFixture(pg);
 });
 
 beforeEach(async () => {
   await pg.exec('DELETE FROM "AgentTask"; DELETE FROM "AgentIdentity"');
   state.agent = { id: "agent", organizationId: ORG_A };
   state.scopes = [];
+  state.actors = [];
   state.failedRunError = null;
   state.terminalDetail = null;
   state.failQueueScan = false;
@@ -216,6 +232,7 @@ beforeEach(async () => {
   state.reporting = false;
   state.platformCursorReads = 0;
   state.reportingRead.mockReset();
+  state.schedules = [];
   state.materialiseDueSchedules
     .mockReset()
     .mockResolvedValue({ created: 0, advanced: 0, skipped: 0 });
@@ -232,9 +249,9 @@ async function queue(
   payload: Record<string, unknown> | null = null
 ) {
   const { rows } = await pg.query<{ id: string }>(
-    `INSERT INTO "AgentTask" ("organizationId", title, instruction, payload)
-     VALUES ($1, 'task', 'inspect', $2) RETURNING id`,
-    [organizationId, payload]
+    `INSERT INTO "AgentTask" ("organizationId", title, instruction, payload, "actorUserId")
+     VALUES ($1, 'task', 'inspect', $2, $3) RETURNING id`,
+    [organizationId, payload, ACTOR]
   );
   return rows[0].id;
 }
@@ -281,14 +298,21 @@ test("an unclaimed legacy row cannot block the oldest runnable workspace", async
 });
 
 test("unclaimed leases cannot exhaust the repair window for real workspaces", async () => {
+  const taskId = await queue();
   await pg.exec(`INSERT INTO "AgentExecution"
-    SELECT i::text, i::text, 'unclaimed', 'read', 'running', now() - interval '1 minute'
+    SELECT i::text, gen_random_uuid(), 'unclaimed', 'read', 'running', now() - interval '1 minute'
     FROM generate_series(1, 50) AS i;
     INSERT INTO "AgentExecution" VALUES
-    ('a', 'task-a', 'workspace-a', 'read', 'running', now() - interval '1 minute')`);
+    ('a', '${taskId}', 'workspace-a', 'read', 'running', now() - interval '1 minute')`);
   await runScheduler();
   expect(state.reclaim.mock.calls[0][1]).toEqual([
-    { executionId: "a", taskId: "task-a", organizationId: ORG_A, tool: "read" },
+    {
+      executionId: "a",
+      taskId,
+      organizationId: ORG_A,
+      tool: "read",
+      actorUserId: ACTOR,
+    },
   ]);
 });
 
@@ -329,6 +353,9 @@ test("a restricted platform resumes past a held workspace using only the reporti
 
 test("a schedule materialisation failure emits a fixed event and dispatches existing tasks", async () => {
   const taskId = await queue();
+  state.schedules = [
+    { id: "scheduled", organizationId: ORG_A, actorUserId: ACTOR },
+  ];
   state.materialiseDueSchedules.mockRejectedValueOnce(
     new Error("schedule materialisation details")
   );
@@ -393,6 +420,7 @@ test("a refused oldest task leaves the queue so the next task runs on pass two",
   });
   expect((await taskRow(taskB)).status).toBe("completed");
   expect(state.runTask).toHaveBeenCalledTimes(2);
+  expect(state.actors.every((userId) => userId === ACTOR)).toBe(true);
 });
 
 test.each([
@@ -430,8 +458,8 @@ test.each([
       status: "failed",
       evidence: `Rejected before claim: ${error}`,
     });
-    // One scope for the queue read, one for the dispatch and one for the failure.
-    expect(state.scopes).toEqual([ORG_A, ORG_A, ORG_A]);
+    // The queue reads legacy tasks and the stored actor's tasks in separate scopes.
+    expect(state.scopes).toEqual([ORG_A, ORG_A, ORG_A, ORG_A, ORG_A]);
     expect(state.runTask).not.toHaveBeenCalled();
   }
 );
@@ -449,7 +477,7 @@ test.each([
     evidence: `Rejected before claim: ${error}`,
   });
   // The run itself opens its own short scope per step, so it adds no outer scope here.
-  expect(state.scopes).toEqual([ORG_A, ORG_A, ORG_A]);
+  expect(state.scopes).toEqual([ORG_A, ORG_A, ORG_A, ORG_A, ORG_A]);
   const [, input] = state.runTask.mock.calls[0] as [
     unknown,
     { step?: unknown; admission?: unknown },
@@ -479,7 +507,7 @@ test.each([
       status: "pending",
       evidence: null,
     });
-    expect(state.scopes).toEqual([ORG_A, ORG_A]);
+    expect(state.scopes).toEqual([ORG_A, ORG_A, ORG_A, ORG_A]);
   }
 );
 
@@ -566,30 +594,41 @@ test("a failed workspace pass retains the scope without recording an exception",
 });
 
 test("a manual pass limits lease repair and due schedules to the owner's workspace", async () => {
+  const taskId = await queue();
   await pg.exec(`INSERT INTO "AgentExecution"
-    SELECT i::text, i::text, 'workspace-b', 'read', 'running', now() - interval '1 minute'
+    SELECT i::text, gen_random_uuid(), 'workspace-b', 'read', 'running', now() - interval '1 minute'
     FROM generate_series(1, 50) AS i;
     INSERT INTO "AgentExecution" VALUES
-    ('a', 'task-a', 'workspace-a', 'read', 'running', now() - interval '1 minute')`);
-  const taskId = await queue();
+    ('a', '${taskId}', 'workspace-a', 'read', 'running', now() - interval '1 minute')`);
   state.runTask.mockResolvedValueOnce(
     workerOutcome(taskId, { ok: true, status: "completed", error: undefined })
   );
+  state.schedules = [
+    { id: "scheduled-a", organizationId: ORG_A, actorUserId: ACTOR },
+  ];
   const result = await runScheduler({ organizationId: ORG_A });
   expect(result.attempted).toBe(1);
   expect(state.reclaim.mock.calls[0][1]).toEqual([
-    { executionId: "a", taskId: "task-a", organizationId: ORG_A, tool: "read" },
+    {
+      executionId: "a",
+      taskId,
+      organizationId: ORG_A,
+      tool: "read",
+      actorUserId: ACTOR,
+    },
   ]);
   expect(state.materialiseDueSchedules).toHaveBeenCalledWith({
     organizationId: ORG_A,
+    scheduleId: "scheduled-a",
+    viewerUserId: ACTOR,
   });
   expect(state.unlock).toHaveBeenCalledTimes(1);
 });
 
 test("live and unleased work in other workspaces still consumes global capacity", async () => {
   await pg.exec(`INSERT INTO "AgentExecution" VALUES
-    ('1', 'one', 'workspace-b', 'read', 'running', now() + interval '1 minute'),
-    ('2', 'two', 'workspace-b', 'read', 'running', null)`);
+    ('1', '00000000-0000-4000-8000-000000000011', 'workspace-b', 'read', 'running', now() + interval '1 minute'),
+    ('2', '00000000-0000-4000-8000-000000000012', 'workspace-b', 'read', 'running', null)`);
   await queue();
   const result = await runScheduler({ organizationId: ORG_A, globalLimit: 2 });
   expect(result.reason).toBe("global_limit_reached");
@@ -600,12 +639,20 @@ test("live and unleased work in other workspaces still consumes global capacity"
 });
 
 test("the cron pass still repairs other workspaces and materialises every due schedule", async () => {
+  const taskId = await queue(ORG_B);
   await pg.exec(`INSERT INTO "AgentExecution" VALUES
-    ('b', 'task-b', 'workspace-b', 'read', 'running', now() - interval '1 minute')`);
+    ('b', '${taskId}', 'workspace-b', 'read', 'running', now() - interval '1 minute')`);
+  state.schedules = [
+    { id: "scheduled-b", organizationId: ORG_B, actorUserId: ACTOR },
+  ];
   await runScheduler();
   expect(state.reclaim.mock.calls[0][1]).toHaveLength(1);
   expect(state.reclaim.mock.calls[0][1][0].organizationId).toBe(ORG_B);
-  expect(state.materialiseDueSchedules).toHaveBeenCalledWith({});
+  expect(state.materialiseDueSchedules).toHaveBeenCalledWith({
+    organizationId: ORG_B,
+    scheduleId: "scheduled-b",
+    viewerUserId: ACTOR,
+  });
 });
 
 test("a failed run insert releases the session lock and hides the driver error", async () => {

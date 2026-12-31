@@ -17,6 +17,7 @@ import {
   isOAuthProviderId,
   OAUTH_PROVIDERS,
 } from "@/lib/integrations/oauth/config";
+import { connectorSettingsHref } from "@/lib/integrations/settings-link";
 import { isTokenProviderId } from "@/lib/integrations/token-providers";
 
 /**
@@ -224,7 +225,7 @@ export function connectPlanFor(
   providerId: string,
   returnTo?: string | null
 ): ConnectPlan {
-  const settings = `/settings/integrations#${providerId}`;
+  const settings = connectorSettingsHref(providerId, returnTo);
 
   if (GOOGLE_PRODUCTS.has(providerId)) {
     const connectUrl = reauthorizationUrl(providerId, returnTo);

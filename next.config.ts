@@ -1,10 +1,11 @@
 import type { NextConfig } from "next";
+import { getPlatformOrphansBinding } from "@/lib/orphans/bridge-binding";
 
 const mediaPermissions = {
   key: "Permissions-Policy",
   value: "camera=(), microphone=(self), display-capture=(self), geolocation=()",
 };
-const chatMediaPermissions = {
+const firstPartyCameraPermissions = {
   ...mediaPermissions,
   value:
     "camera=(self), microphone=(self), display-capture=(self), geolocation=()",
@@ -53,7 +54,7 @@ const nextConfig: NextConfig = {
           // Clickjacking protection: only this site may frame its own pages.
           // A full script/style CSP is deliberately not enforced here (GA,
           // Stripe and Vercel Analytics need an audited allowlist first).
-          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+
           {
             key: "Content-Security-Policy",
             value: "frame-ancestors 'self'; base-uri 'self'; object-src 'none'",
@@ -65,10 +66,25 @@ const nextConfig: NextConfig = {
           mediaPermissions,
         ],
       },
-      // Next.js uses the last matching header value. Only chat pages with
-      // the live console may ask for the user's camera; /embed stays denied.
-      { source: "/", headers: [chatMediaPermissions] },
-      { source: "/chat/:id", headers: [chatMediaPermissions] },
+      {
+        source: "/:path((?!orphansservice/assistant/?$).*)",
+        headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }],
+      },
+      {
+        source: "/orphansservice/assistant",
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value: `frame-ancestors ${getPlatformOrphansBinding()?.portalOrigin ?? "'none'"}; base-uri 'self'; object-src 'none'; form-action 'none'`,
+          },
+        ],
+      },
+      // Next.js uses the last matching header value. Only the live chat console
+      // and the authenticated workspace QR scanner may request the camera;
+      // /embed and other workspace routes stay denied.
+      { source: "/", headers: [firstPartyCameraPermissions] },
+      { source: "/chat/:id", headers: [firstPartyCameraPermissions] },
+      { source: "/workspace/agents", headers: [firstPartyCameraPermissions] },
     ];
   },
   async redirects() {

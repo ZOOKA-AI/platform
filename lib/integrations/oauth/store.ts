@@ -1,13 +1,20 @@
 import "server-only";
 
-import { and, eq } from "drizzle-orm";
-import { db } from "@/lib/db/queries";
-import { oauthConnection } from "@/lib/db/schema";
+import {
+  connectorActor,
+  requireConnectorActor,
+} from "@/lib/integrations/actor";
 import {
   decryptGoogleDriveTokens,
   encryptGoogleDriveTokens,
 } from "@/lib/integrations/google-drive/crypto";
 import type { OAuthProviderId } from "@/lib/integrations/oauth/config";
+import {
+  getPersonalIntegrationConnection,
+  replacePersonalIntegrationTokens,
+  revokePersonalIntegrationConnection,
+  savePersonalIntegrationConnection,
+} from "@/lib/integrations/personal-store";
 
 export interface OAuthTokenBundle {
   accessToken: string;
@@ -20,6 +27,7 @@ export interface StoredOAuthTokenBundle {
   tokens: OAuthTokenBundle;
   encryptedTokens: string;
   tokenExpiresAt: Date | null;
+  connectionId: string;
 }
 
 export interface OAuthConnectionSummary {
@@ -37,12 +45,10 @@ function getEncryptionKey(): string | null {
   );
 }
 
-/**
- * Stores an OAuth token bundle encrypted with AES-256-GCM. Only the ciphertext
- * ever reaches the database; plaintext tokens stay in process memory.
- */
+/** Personal OAuth grants; legacy workspace OAuth rows are deliberately not read. */
 export async function saveOAuthConnection(params: {
   organizationId: string;
+  userId: string;
   provider: OAuthProviderId;
   tokens: OAuthTokenBundle;
   accountId: string | null;
@@ -55,164 +61,87 @@ export async function saveOAuthConnection(params: {
   if (!key) {
     return false;
   }
-  let encrypted: string;
   try {
-    encrypted = encryptGoogleDriveTokens(JSON.stringify(params.tokens), key);
-  } catch {
-    return false;
-  }
-  try {
-    await db
-      .insert(oauthConnection)
-      .values({
-        organizationId: params.organizationId,
-        provider: params.provider,
-        encryptedTokens: encrypted,
-        accountId: params.accountId,
-        accountName: params.accountName,
-        avatarUrl: params.avatarUrl,
-        scopes: params.scopes,
-        tokenExpiresAt: params.tokenExpiresAt,
-      })
-      .onConflictDoUpdate({
-        target: [oauthConnection.organizationId, oauthConnection.provider],
-        set: {
-          encryptedTokens: encrypted,
-          accountId: params.accountId,
-          accountName: params.accountName,
-          avatarUrl: params.avatarUrl,
-          scopes: params.scopes,
-          tokenExpiresAt: params.tokenExpiresAt,
-          updatedAt: new Date(),
-        },
-      });
+    await savePersonalIntegrationConnection({
+      actor: requireConnectorActor(params.organizationId, params.userId),
+      providerId: params.provider,
+      source: "oauth",
+      encryptedTokens: encryptGoogleDriveTokens(
+        JSON.stringify(params.tokens),
+        key
+      ),
+      accountId: params.accountId,
+      displayName: params.accountName,
+      avatarUrl: params.avatarUrl,
+      scopes: params.scopes,
+      expiresAt: params.tokenExpiresAt,
+    });
     return true;
   } catch {
-    // Missing table or unreachable database: report a storage failure, not a crash.
     return false;
   }
 }
 
 export async function getOAuthConnection(
   organizationId: string,
-  provider: OAuthProviderId
+  provider: OAuthProviderId,
+  userId: string | null
 ): Promise<OAuthConnectionSummary | null> {
-  let row:
-    | {
-        accountName: string | null;
-        avatarUrl: string | null;
-        createdAt: Date;
-      }
-    | undefined;
   try {
-    [row] = await db
-      .select({
-        accountName: oauthConnection.accountName,
-        avatarUrl: oauthConnection.avatarUrl,
-        createdAt: oauthConnection.createdAt,
-      })
-      .from(oauthConnection)
-      .where(
-        and(
-          eq(oauthConnection.organizationId, organizationId),
-          eq(oauthConnection.provider, provider)
-        )
-      )
-      .limit(1);
+    const row = await getPersonalIntegrationConnection(
+      connectorActor(organizationId, userId),
+      provider
+    );
+    return row
+      ? {
+          provider,
+          accountName: row.displayName,
+          avatarUrl: row.avatarUrl,
+          connectedAt: row.createdAt,
+        }
+      : null;
   } catch {
     return null;
   }
-  if (!row) {
-    return null;
-  }
-  return {
-    provider,
-    accountName: row.accountName,
-    avatarUrl: row.avatarUrl,
-    connectedAt: row.createdAt,
-  };
 }
 
-/** Decrypts the stored bundle for outbound API calls made by agent tools. */
 export async function getOAuthAccessToken(
   organizationId: string,
-  provider: OAuthProviderId
+  provider: OAuthProviderId,
+  userId: string | null
 ): Promise<string | null> {
-  const key = getEncryptionKey();
-  if (!key) {
-    return null;
-  }
-  let row: { encryptedTokens: string } | undefined;
-  try {
-    [row] = await db
-      .select({ encryptedTokens: oauthConnection.encryptedTokens })
-      .from(oauthConnection)
-      .where(
-        and(
-          eq(oauthConnection.organizationId, organizationId),
-          eq(oauthConnection.provider, provider)
-        )
-      )
-      .limit(1);
-  } catch {
-    return null;
-  }
-  if (!row) {
-    return null;
-  }
-  try {
-    const bundle = JSON.parse(
-      decryptGoogleDriveTokens(row.encryptedTokens, key)
-    ) as OAuthTokenBundle;
-    return bundle.accessToken || null;
-  } catch {
-    return null;
-  }
+  return (
+    (await getStoredOAuthTokenBundle(organizationId, provider, userId))?.tokens
+      .accessToken ?? null
+  );
 }
 
 export async function getStoredOAuthTokenBundle(
   organizationId: string,
-  provider: OAuthProviderId
+  provider: OAuthProviderId,
+  userId: string | null
 ): Promise<StoredOAuthTokenBundle | null> {
   const key = getEncryptionKey();
   if (!key) {
     return null;
   }
-  let row:
-    | {
-        encryptedTokens: string;
-        tokenExpiresAt: Date | null;
-      }
-    | undefined;
   try {
-    [row] = await db
-      .select({
-        encryptedTokens: oauthConnection.encryptedTokens,
-        tokenExpiresAt: oauthConnection.tokenExpiresAt,
-      })
-      .from(oauthConnection)
-      .where(
-        and(
-          eq(oauthConnection.organizationId, organizationId),
-          eq(oauthConnection.provider, provider)
-        )
-      )
-      .limit(1);
-  } catch {
-    return null;
-  }
-  if (!row) {
-    return null;
-  }
-  try {
+    const row = await getPersonalIntegrationConnection(
+      connectorActor(organizationId, userId),
+      provider
+    );
+    if (!row) {
+      return null;
+    }
     const tokens = JSON.parse(
       decryptGoogleDriveTokens(row.encryptedTokens, key)
     ) as OAuthTokenBundle;
-    return tokens.accessToken
+    return typeof tokens.accessToken === "string" && tokens.accessToken
       ? {
           tokens,
           encryptedTokens: row.encryptedTokens,
-          tokenExpiresAt: row.tokenExpiresAt,
+          tokenExpiresAt: row.expiresAt,
+          connectionId: row.connectionId,
         }
       : null;
   } catch {
@@ -222,8 +151,10 @@ export async function getStoredOAuthTokenBundle(
 
 export async function updateOAuthTokensIfUnchanged(params: {
   organizationId: string;
+  userId: string;
   provider: OAuthProviderId;
   previousEncryptedTokens: string;
+  connectionId?: string;
   tokens: OAuthTokenBundle;
   tokenExpiresAt: Date;
 }): Promise<boolean> {
@@ -231,49 +162,32 @@ export async function updateOAuthTokensIfUnchanged(params: {
   if (!key) {
     return false;
   }
-  let encrypted: string;
   try {
-    encrypted = encryptGoogleDriveTokens(JSON.stringify(params.tokens), key);
-  } catch {
-    return false;
-  }
-  try {
-    const updated = await db
-      .update(oauthConnection)
-      .set({
-        encryptedTokens: encrypted,
-        tokenExpiresAt: params.tokenExpiresAt,
-        scopes: params.tokens.scope,
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(oauthConnection.organizationId, params.organizationId),
-          eq(oauthConnection.provider, params.provider),
-          eq(oauthConnection.encryptedTokens, params.previousEncryptedTokens)
-        )
-      )
-      .returning({ organizationId: oauthConnection.organizationId });
-    return updated.length > 0;
+    return await replacePersonalIntegrationTokens({
+      actor: requireConnectorActor(params.organizationId, params.userId),
+      providerId: params.provider,
+      connectionId: params.connectionId,
+      previousEncryptedTokens: params.previousEncryptedTokens,
+      encryptedTokens: encryptGoogleDriveTokens(
+        JSON.stringify(params.tokens),
+        key
+      ),
+      scopes: params.tokens.scope,
+      expiresAt: params.tokenExpiresAt,
+    });
   } catch {
     return false;
   }
 }
 
+/** Strict own-row revocation: storage/read errors propagate to the caller. */
 export async function deleteOAuthConnection(
   organizationId: string,
-  provider: OAuthProviderId
-): Promise<void> {
-  try {
-    await db
-      .delete(oauthConnection)
-      .where(
-        and(
-          eq(oauthConnection.organizationId, organizationId),
-          eq(oauthConnection.provider, provider)
-        )
-      );
-  } catch {
-    // nothing stored yet
-  }
+  provider: OAuthProviderId,
+  userId: string
+): Promise<boolean> {
+  return revokePersonalIntegrationConnection(
+    requireConnectorActor(organizationId, userId),
+    provider
+  );
 }

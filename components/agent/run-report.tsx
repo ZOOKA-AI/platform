@@ -11,9 +11,11 @@ import { ExecutionStatusBadge } from "./tool-execution-card";
  */
 export function RunReportPanel({
   report,
+  lang: _lang = "ar",
   onRetryDraft,
 }: {
   report: RunReport;
+  lang?: "ar" | "en";
   onRetryDraft?: (draft: string) => void;
 }) {
   const failedTools = report.executions.filter(

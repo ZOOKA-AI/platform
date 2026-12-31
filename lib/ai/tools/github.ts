@@ -8,6 +8,7 @@ import { getIntegrationTokens } from "@/lib/integrations/catalog";
 import {
   type IntegrationDbPhase,
   inCurrentIntegrationScope,
+  integrationActor,
   integrationDbPhases,
 } from "@/lib/integrations/db-phase";
 import { getFreshGitHubOAuthToken } from "@/lib/integrations/github/token-refresh";
@@ -112,10 +113,18 @@ async function githubToken(organizationId: string, runDb: IntegrationDbPhase) {
     return fresh;
   }
   const bundle = await runDb(() =>
-    getStoredOAuthTokenBundle(organizationId, "github")
+    getStoredOAuthTokenBundle(
+      organizationId,
+      "github",
+      integrationActor(runDb, organizationId)?.userId ?? null
+    )
   ).catch(() => null);
   const stored = await runDb(() =>
-    getIntegrationTokens(organizationId, "github")
+    getIntegrationTokens(
+      organizationId,
+      "github",
+      integrationActor(runDb, organizationId)?.userId ?? null
+    )
   ).catch(() => null);
   if (typeof stored?.accessToken === "string" && stored.accessToken) {
     return stored.accessToken;
@@ -123,7 +132,13 @@ async function githubToken(organizationId: string, runDb: IntegrationDbPhase) {
   // Nothing else stored: the expired token still yields an honest AUTH_EXPIRED from GitHub.
   return (
     (bundle?.tokens.accessToken as string | undefined) ??
-    (await runDb(() => getOAuthAccessToken(organizationId, "github")))
+    (await runDb(() =>
+      getOAuthAccessToken(
+        organizationId,
+        "github",
+        integrationActor(runDb, organizationId)?.userId ?? null
+      )
+    ))
   );
 }
 

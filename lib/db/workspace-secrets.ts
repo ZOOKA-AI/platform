@@ -1,8 +1,9 @@
-import "server-only";
+﻿import "server-only";
 
 import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db/queries";
 import { workspaceSecret, workspaceSecretSettings } from "@/lib/db/schema";
+import { isUuid } from "@/lib/db/tenant";
 import {
   decryptWorkspaceSecret,
   encryptWorkspaceSecret,
@@ -34,7 +35,7 @@ async function tableExists(
 
 export type WorkspaceSecretMetadata = Omit<
   typeof workspaceSecret.$inferSelect,
-  "encryptedValue"
+  "encryptedValue" | "lastModifiedBy"
 >;
 export interface CreateWorkspaceSecret {
   organizationId: string;
@@ -115,6 +116,42 @@ export async function getWorkspaceSecretValue(
   return value;
 }
 
+/** Worker-only personal lookup; an explicit name never authorizes another member's secret. */
+export async function getPersonalWorkspaceSecretValue(
+  organizationId: string,
+  name: string,
+  userId: string
+): Promise<string | null> {
+  if (!userId || !(await tableExists("WorkspaceSecret"))) {
+    return null;
+  }
+  const predicate = and(
+    eq(workspaceSecret.organizationId, organizationId),
+    eq(workspaceSecret.name, name),
+    eq(workspaceSecret.lastModifiedBy, userId)
+  );
+  const [row] = await db
+    .select({ encryptedValue: workspaceSecret.encryptedValue })
+    .from(workspaceSecret)
+    .where(predicate)
+    .limit(1);
+  if (!row) {
+    return null;
+  }
+  const value = decryptWorkspaceSecret(
+    row.encryptedValue,
+    organizationId,
+    name
+  );
+  await db
+    .update(workspaceSecret)
+    .set({ lastUsedAt: new Date() })
+    .where(
+      and(predicate, eq(workspaceSecret.encryptedValue, row.encryptedValue))
+    );
+  return value;
+}
+
 export async function getWorkspaceSecretDetectionEnabled(
   organizationId: string
 ): Promise<boolean> {
@@ -154,6 +191,9 @@ export async function setWorkspaceSecretDetectionEnabled(
 export async function createWorkspaceSecret(
   input: CreateWorkspaceSecret
 ): Promise<WorkspaceSecretMetadata | null> {
+  if (!isUuid(input.createdBy)) {
+    throw new Error("invalid_secret_actor");
+  }
   const encryptedValue = encryptWorkspaceSecret(
     input.value,
     input.organizationId,
@@ -165,6 +205,7 @@ export async function createWorkspaceSecret(
       organizationId: input.organizationId,
       name: input.name,
       createdBy: input.createdBy,
+      lastModifiedBy: input.createdBy,
       encryptedValue,
     })
     .onConflictDoNothing({
@@ -177,12 +218,16 @@ export async function createWorkspaceSecret(
 export async function rotateWorkspaceSecret(
   organizationId: string,
   name: string,
-  value: string
+  value: string,
+  userId: string
 ): Promise<WorkspaceSecretMetadata | null> {
+  if (!isUuid(userId)) {
+    throw new Error("invalid_secret_actor");
+  }
   const encryptedValue = encryptWorkspaceSecret(value, organizationId, name);
   const [row] = await db
     .update(workspaceSecret)
-    .set({ encryptedValue, updatedAt: new Date() })
+    .set({ encryptedValue, lastModifiedBy: userId, updatedAt: new Date() })
     .where(
       and(
         eq(workspaceSecret.organizationId, organizationId),

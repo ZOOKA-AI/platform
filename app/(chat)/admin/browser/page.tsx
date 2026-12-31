@@ -10,7 +10,7 @@ export default async function AdminBrowserPage() {
   if (!admin) {
     return <AdminDenied />;
   }
-  const data = await getBrowserSessions(admin.organizationId);
+  const data = await getBrowserSessions(admin.organizationId, admin.userId);
   const lang = admin.lang;
 
   return (

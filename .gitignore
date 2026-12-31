@@ -65,3 +65,4 @@ __pycache__/
 
 # Unsealed at build time from lib/brand-sealed.json (scripts/unseal-identity.mjs); never committed.
 lib/brand-identity.generated.ts
+lib/.brand-identity.generated.*.tmp

@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import {
   agentAllowsTool,
+  permissionsForTool,
   permissionsRequiringApproval,
 } from "@/lib/agents/agent-tools";
 import {
@@ -9,15 +10,20 @@ import {
   countExecutions,
   finishExecution,
   getTask,
+  getTaskDispatchMetadata,
   latestExecution,
   reportTask,
   requestTaskApproval,
   settleWorkerFailure,
   settleWorkerSuccess,
   startExecution,
+  taskActorCanExecute,
 } from "@/lib/agents/command-center";
 import { isEmergencyStopped } from "@/lib/agents/emergency";
 import { namedGithubProbePayload } from "@/lib/agents/named-github-probe";
+import { reserveTaskAgentUsage } from "@/lib/agents/task-admission";
+import { toolPayloadFor } from "@/lib/agents/tool-payload";
+import { storedTaskActor } from "@/lib/agents/worker-actor";
 import {
   HEARTBEAT_MS,
   heartbeat,
@@ -36,7 +42,19 @@ import { studioPromoVideo } from "@/lib/agents/worker-tools/studio-promo";
 import { vercelDeploymentInspect } from "@/lib/agents/worker-tools/vercel-inspect";
 import { workspaceReadinessInspect } from "@/lib/agents/worker-tools/workspace-readiness";
 import type { WorkerTool } from "@/lib/agents/worker-types";
-import { INTERNAL_WRITE_TOOLS } from "@/lib/agents/worker-types";
+import {
+  INTERNAL_WRITE_TOOLS,
+  PERSONAL_CREDENTIAL_TOOLS,
+} from "@/lib/agents/worker-types";
+import { runAfterResponseInTenant } from "@/lib/db/tenant-client";
+import { commanderActiveDb } from "@/lib/db/tenant-context";
+import {
+  bindIntegrationActor,
+  type IntegrationDbPhase,
+  integrationDbPhases,
+} from "@/lib/integrations/db-phase";
+import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
+import { workspacePlans } from "@/lib/saas/plans";
 
 /**
  * The first real execution worker.
@@ -177,6 +195,8 @@ const SAFE_TOOL_FAILURE_CODES = new Set([
   "credential_missing",
   "credential_malformed",
   "credential_unreadable",
+  "credential_expired",
+  "actor_required",
   "platform_credential_not_enabled",
   "skill_not_found",
   "project_required",
@@ -283,7 +303,17 @@ export async function runTask(
   }
 ): Promise<WorkerOutcome> {
   const tool = WORKER_TOOLS[input.tool];
-  const step = input.step ?? (<T>(work: () => Promise<T>) => work());
+  // The task is loaded through the authenticated agent's workspace. Personal
+  // work switches to the stored person's short DB phases after this read.
+  let step =
+    input.step ??
+    (<T>(work: () => Promise<T>) =>
+      commanderActiveDb()
+        ? work()
+        : runAfterResponseInTenant(
+            { organizationId: agent.organizationId, userId: null },
+            work
+          ));
 
   // Second gate. The route already refused a disallowed tool, but the route is not the only way work
   // arrives: a task row inserted straight into the queue reaches this function with no HTTP decision behind
@@ -317,6 +347,48 @@ export async function runTask(
     };
   }
 
+  const personal = PERSONAL_CREDENTIAL_TOOLS.has(tool.name);
+  let dispatch: Awaited<ReturnType<typeof getTaskDispatchMetadata>>;
+  try {
+    dispatch = await getTaskDispatchMetadata({
+      organizationId: agent.organizationId,
+      taskId: input.taskId,
+      agentId: agent.id,
+    });
+  } catch {
+    return {
+      ok: false,
+      taskId: input.taskId,
+      executionId: null,
+      status: "rejected",
+      tool: tool.name,
+      error: "task_dispatch_context_unavailable",
+    };
+  }
+  if (!dispatch) {
+    return {
+      ok: false,
+      taskId: input.taskId,
+      executionId: null,
+      status: "rejected",
+      tool: tool.name,
+      error: "task_not_found",
+    };
+  }
+  const actor = storedTaskActor(dispatch);
+  if (personal && commanderActiveDb()) {
+    return {
+      ok: false,
+      taskId: input.taskId,
+      executionId: null,
+      status: "rejected",
+      tool: tool.name,
+      error: "task_requires_unscoped_execution",
+    };
+  }
+  if (actor && !commanderActiveDb()) {
+    step = integrationDbPhases(actor);
+  }
   const task = await step(() =>
     getTask({ organizationId: agent.organizationId, taskId: input.taskId })
   );
@@ -350,15 +422,156 @@ export async function runTask(
     };
   }
 
+  // A dispatcher may choose a queue entry, never reinterpret what it declares.
+  // Check both directions before the personal-tool branch: an internal tool
+  // must not complete a personal task while skipping its admission safeguards.
+  if (
+    typeof storedPayload?.tool === "string" &&
+    storedPayload.tool !== tool.name
+  ) {
+    return {
+      ok: false,
+      taskId: input.taskId,
+      executionId: null,
+      status: "rejected",
+      tool: tool.name,
+      error: "stored_task_mismatch",
+      summary: "Run this task with the exact tool it declares.",
+    };
+  }
+
+  if (actor && task.actorUserId !== actor.userId) {
+    return {
+      ok: false,
+      taskId: input.taskId,
+      executionId: null,
+      status: "rejected",
+      tool: tool.name,
+      error: "task_actor_not_authorized",
+    };
+  }
+  let runDb: IntegrationDbPhase | undefined;
+  let executionAdmitted = false;
+  if (personal) {
+    if (!actor) {
+      return {
+        ok: false,
+        taskId: input.taskId,
+        executionId: null,
+        status: "rejected",
+        tool: tool.name,
+        error: "task_actor_required",
+        summary:
+          "This task has no verified account owner. Recreate it from your signed-in account.",
+      };
+    }
+    // Provider I/O must not sit inside a caller-owned transaction. All entrypoints
+    // dispatch unscoped and the callback below commits each database phase.
+    if (commanderActiveDb()) {
+      return {
+        ok: false,
+        taskId: input.taskId,
+        executionId: null,
+        status: "rejected",
+        tool: tool.name,
+        error: "task_requires_unscoped_execution",
+      };
+    }
+    const actorDb = integrationDbPhases(actor);
+    if (
+      !(await actorDb(() =>
+        taskActorCanExecute(actor.organizationId, actor.userId, tool.name)
+      ))
+    ) {
+      return {
+        ok: false,
+        taskId: input.taskId,
+        executionId: null,
+        status: "rejected",
+        tool: tool.name,
+        error: "task_actor_not_authorized",
+      };
+    }
+    step = actorDb;
+    // Check membership again when resolving credentials, including after an
+    // approval wait or a recovered attempt. A removed/demoted user cannot keep
+    // running through an old task or an agent service key.
+    runDb = bindIntegrationActor(actor, (work) =>
+      actorDb(async () => {
+        if (
+          !(await taskActorCanExecute(
+            actor.organizationId,
+            actor.userId,
+            tool.name
+          ))
+        ) {
+          throw new WorkerRefusal(
+            "task_actor_not_authorized",
+            "The task owner's workspace access has changed."
+          );
+        }
+        const current = await getTask({
+          organizationId: actor.organizationId,
+          taskId: input.taskId,
+          viewerUserId: actor.userId,
+        });
+        if (
+          !current ||
+          current.actorUserId !== actor.userId ||
+          !["pending", "in_progress"].includes(current.status) ||
+          (executionAdmitted &&
+            (current.status !== "in_progress" ||
+              current.ownerAgentId !== agent.id))
+        ) {
+          throw new WorkerRefusal(
+            "task_not_active",
+            "This task is no longer active."
+          );
+        }
+        if (await isEmergencyStopped(actor.organizationId)) {
+          throw new WorkerRefusal(
+            "emergency_stop",
+            "This workspace has stopped Agent execution."
+          );
+        }
+        return work();
+      })
+    );
+  }
+
+  const pinnedPayload =
+    personal && storedPayload ? toolPayloadFor(tool.name, storedPayload) : null;
+  if (
+    personal &&
+    (!pinnedPayload ||
+      storedPayload?.tool !== tool.name ||
+      (input.payload !== undefined &&
+        !isDeepStrictEqual(input.payload, storedPayload) &&
+        !isDeepStrictEqual(input.payload, pinnedPayload)))
+  ) {
+    return {
+      ok: false,
+      taskId: input.taskId,
+      executionId: null,
+      status: "rejected",
+      tool: tool.name,
+      error: "stored_task_mismatch",
+      summary:
+        "Recreate this task with its exact tool and inputs before running it.",
+    };
+  }
   const effectivePayload =
     isStoredProbe && storedPayload
       ? storedPayload
-      : (input.payload ?? storedPayload ?? {});
-  const permissions = permissionsRequiringApproval(
-    input.tool,
-    effectivePayload,
-    agent
-  );
+      : (pinnedPayload ?? input.payload ?? storedPayload ?? {});
+  // External account mutations always require approval of this exact stored
+  // command, even when a legacy agent setting permits unattended updates.
+  const permissions =
+    personal && !tool.readOnly
+      ? permissionsForTool(input.tool, effectivePayload).filter(
+          (permission) => permission !== "read"
+        )
+      : permissionsRequiringApproval(input.tool, effectivePayload, agent);
   const checkDispatch = async () => {
     if (await isEmergencyStopped(agent.organizationId)) {
       throw new StartRejected("emergency_stop");
@@ -372,6 +585,23 @@ export async function runTask(
     }
   };
 
+  // Entitlement reconciliation may contact Stripe: resolve it after DB phases
+  // have committed. A previously reserved last quota unit is reusable, so paid
+  // entitlement is distinct from the remaining allowance checked under lock.
+  const entitlements =
+    personal && runDb
+      ? await getWorkspaceEntitlements(agent.organizationId, runDb)
+      : null;
+  if (personal && (!entitlements?.isPaid || entitlements.plan === "free")) {
+    return {
+      ok: false,
+      taskId: input.taskId,
+      executionId: null,
+      status: "rejected",
+      tool: tool.name,
+      error: "agent_mode_required",
+    };
+  }
   // Claim, retry-limit decision and the initial execution with its lease commit together in one
   // step. Committed separately, a crash between them would leave an in_progress task with no
   // execution and no lease, which neither dispatch (pending only) nor lease recovery can find.
@@ -414,6 +644,17 @@ export async function runTask(
         return { kind: "rejected" as const, error };
       }
     }
+    if (
+      personal &&
+      actor &&
+      !(await taskActorCanExecute(
+        actor.organizationId,
+        actor.userId,
+        tool.name
+      ))
+    ) {
+      return { kind: "rejected" as const, error: "task_actor_not_authorized" };
+    }
     const claim = await claimTask(agent as never, input.taskId, {
       ensureManualApproval: Boolean(input.admission),
     });
@@ -446,6 +687,19 @@ export async function runTask(
         evidence: `Retry limit reached: ${attempts} attempt(s) for ${tool.name}. Escalated instead of retried.`,
       });
       return { kind: "blocked" as const };
+    }
+
+    if (personal && actor && entitlements) {
+      const admission = await reserveTaskAgentUsage({
+        organizationId: actor.organizationId,
+        userId: actor.userId,
+        taskId: input.taskId,
+        agentId: agent.id,
+        limit: workspacePlans[entitlements.plan].monthlyAgentRuns,
+      });
+      if (!admission.ok) {
+        throw new StartRejected(admission.error);
+      }
     }
 
     const started = await startExecution({
@@ -491,6 +745,7 @@ export async function runTask(
     };
   }
   const started = { execution: begun.execution };
+  executionAdmitted = true;
 
   const executionId = started.execution.id;
   const beganAt = Date.now();
@@ -552,7 +807,7 @@ export async function runTask(
     // tenant connection while waiting for the provider's response.
     const phased = tool.name === "studio_ai_generate";
     const dispatch = async () => {
-      if (phased) {
+      if (personal || phased) {
         await step(checkDispatch);
       } else {
         await checkDispatch();
@@ -564,6 +819,8 @@ export async function runTask(
         organizationId: agent.organizationId,
         agentId: agent.id,
         taskId: input.taskId,
+        actor: actor ?? undefined,
+        runDb: personal ? runDb : phased ? input.step : undefined,
         // The task is the record of what was asked for. A caller that claims by task id, or one
         // that lets the worker take the next queued task, gets that task's own inputs; an explicit
         // payload from the caller wins only when it is actually provided, so a scheduler can still
@@ -573,7 +830,6 @@ export async function runTask(
         signal: controller.signal,
         fetchImpl: input.fetchImpl ?? fetch,
         allowedTools: agent.allowedTools,
-        runDb: phased ? input.step : undefined,
       });
       // A stalled read must release the pool slot when the tool ignores abort.
       // Writes keep their own cancellation and commit protocol.
@@ -591,7 +847,7 @@ export async function runTask(
       });
       return Promise.race([running, stopped]);
     };
-    const result = await (phased ? dispatch() : step(dispatch));
+    const result = await (personal || phased ? dispatch() : step(dispatch));
     const durationMs = Date.now() - beganAt;
     toolReturned = true;
     aborted = controller.signal.aborted || performance.now() >= toolDeadline;
@@ -785,7 +1041,9 @@ export async function runTask(
             ? "settlement_failed"
             : inspectionFailed
               ? "workspace_readiness_unavailable"
-              : "tool_error"),
+              : error instanceof WorkerRefusal
+                ? error.code
+                : "tool_error"),
     };
   } finally {
     clearTimeout(timer);

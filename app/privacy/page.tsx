@@ -61,7 +61,11 @@ async function PrivacyContent() {
           {SUPPORT_PHONE_E164 && SUPPORT_PHONE_DISPLAY ? (
             <p className="text-muted-foreground">
               {ar ? "الهاتف: " : "Phone: "}
-              <a className="underline" dir="ltr" href={`tel:${SUPPORT_PHONE_E164}`}>
+              <a
+                className="underline"
+                dir="ltr"
+                href={`tel:${SUPPORT_PHONE_E164}`}
+              >
                 {SUPPORT_PHONE_DISPLAY}
               </a>
             </p>
@@ -118,17 +122,18 @@ async function PrivacyContent() {
                 وGoogle Drive ‏(drive.readonly). يتيح ذلك للوكيل البحث في الحساب
                 المرتبط وقراءة رسائله وعنوان بريده وعدد الرسائل وسلاسلها، وعرض
                 بيانات ملفات Drive وقراءة نص مستندات Google والملفات النصية.
-                يمكن لأعضاء مساحة العمل المصرّح لهم بهذه الأدوات استخدامها عبر
-                الاتصال المشترك.
+                يرتبط تفويض Gmail وDrive والتقويم بالمستخدم ومساحة عمله. ربط
+                الحساب لا يمنح أعضاء آخرين استخدام حسابه. تتاح أفعال الكتابة في
+                وضع الوكيل على خطة مدفوعة وبحسب صلاحيات مساحة العمل.
               </p>
               <p>
                 يطلب الربط الكامل أيضًا صلاحيتَي إرسال البريد (gmail.send) والوصول
                 إلى أحداث Google Calendar ‏(calendar.events). إذا منحتَ التفويض،
-                يستطيع الوكيل عرض عناوين أحداث تقويمك الأساسي وأوقاتها وحالتها
-                وروابطها وعناوين بريد المشاركين. بعد موافقة العضو في محادثته على
-                الإجراء، يستطيع الوكيل إرسال رسالة نصية عبر Gmail أو إنشاء حدث
-                في التقويم. ويتولى Google إرسال الدعوات إلى الضيوف المدرجين في
-                الحدث.
+                تسمح صلاحية Google بعرض الأحداث وإنشائها وتعديلها وحذفها في
+                تقاويمك. تقتصر أدوات التقويم الحالية في زوكا على عرض الأحداث من
+                تقويمك الأساسي وإنشاء حدث بعد موافقتك. يتطلب إرسال رسالة نصية
+                عبر Gmail أو إنشاء حدث موافقتك في محادثتك على كل إجراء. يتولى
+                Google إرسال الدعوات إلى الضيوف الذين تضيفهم إلى الحدث.
               </p>
               <p>
                 ربط Google Analytics وSearch Console من لوحة النمو تفويض مستقل
@@ -139,13 +144,13 @@ async function PrivacyContent() {
               <ul className="flex list-disc flex-col gap-2 ps-5">
                 <li>
                   تُخزَّن رموز OAuth (access وrefresh token) مشفّرة بمفتاح خاص
-                  بالخادم، ومرتبطة بمساحة عملك وحدها.
+                  بالخادم. يرتبط تفويض Gmail وDrive والتقويم بحسابك الشخصي
+                  ومساحة عملك. يرتبط تفويض لوحة النمو بمساحة العمل.
                 </li>
                 <li>
-                  يستطيع مسؤولو مساحة العمل فصل الربط المشترك لـGmail وDrive
-                  والتقويم من صفحة التكاملات. يزيل زوكا الاتصال المحفوظ عند
-                  اكتمال الفصل ويحاول إبطال التفويض لدى Google. يمكنك مراجعة
-                  التفويضات وإلغاؤها من{" "}
+                  يمكنك فصل ربط حسابك الشخصي لـGmail وDrive والتقويم من صفحة
+                  التكاملات. يزيل زوكا الاتصال المحفوظ عند اكتمال الفصل ويحاول
+                  إبطال التفويض لدى Google. يمكنك مراجعة التفويضات وإلغاؤها من{" "}
                   <a
                     className="underline"
                     href="https://myaccount.google.com/connections"
@@ -159,9 +164,9 @@ async function PrivacyContent() {
                   لتدريب نماذج ذكاء اصطناعي عامة.
                 </li>
                 <li>
-                  يمكن إرسال نتائج أدوات Gmail وDrive والتقويم التي يستخدمها
-                  الوكيل إلى مزوّد النموذج لتوليد الرد، ويمكن أن تبقى هذه النتائج
-                  في سجل المحادثة بعد فصل الاتصال.
+                  يمكن إرسال نتائج أدوات Gmail وDrive والتقويم التي تستخدمها
+                  المحادثة أو الوكيل إلى مزوّد النموذج لتوليد الرد، ويمكن أن تبقى
+                  هذه النتائج في سجل المحادثة بعد فصل الاتصال.
                 </li>
                 <li>
                   عند استخدام البيانات الواردة من واجهات Google أو نقلها، تلتزم
@@ -250,20 +255,23 @@ async function PrivacyContent() {
               <p>
                 The read-only connection requests Gmail read access
                 (gmail.readonly) and Google Drive read access (drive.readonly).
-                Eligible workspace members can use this shared connection to
-                read the account email address, mailbox message and thread
-                counts, search and read messages, list Drive file details, and
-                read Google Docs and text files to carry out their requests.
+                You can use your personal connection to read the account email
+                address, mailbox message and thread counts, search and read
+                messages, list Drive file details, and read Google Docs and text
+                files. Connecting an account does not grant other members use of
+                that account. Write actions require Agent mode on a paid plan
+                and the applicable workspace permissions.
               </p>
               <p>
                 The full connection also requests permission to send Gmail
                 messages (gmail.send) and access Google Calendar events
-                (calendar.events). If authorized, the Agent can list event
-                titles, times, statuses, links, and guest email addresses on the
-                connected primary calendar. When a member approves the action in
-                their own chat, the Agent can send a plain-text Gmail message or
-                create a calendar event. Google sends invitations to any guests
-                added to the event.
+                (calendar.events). This Google permission allows viewing,
+                creating, editing, and deleting events across your calendars.
+                ZOOKA’s current Calendar tools list events from your primary
+                calendar and create approved events. Sending a plain-text Gmail
+                message or creating an event requires your approval for each
+                action in your own chat. Google sends invitations to any guests
+                you add to the event.
               </p>
               <p>
                 Connecting Google Analytics and Search Console in the Growth
@@ -275,14 +283,16 @@ async function PrivacyContent() {
               <ul className="flex list-disc flex-col gap-2 pl-5">
                 <li>
                   OAuth tokens (access and refresh) are stored encrypted with a
-                  server-held key and scoped to your workspace only.
+                  server-held key. The Gmail, Drive, and Calendar grant is
+                  scoped to your user and workspace. The Growth dashboard grant
+                  is scoped to the workspace.
                 </li>
                 <li>
-                  Workspace admins can disconnect the shared Gmail, Drive, and
-                  Calendar connection from the integrations page. When the
-                  disconnection completes, ZOOKA removes the stored connection
-                  and attempts to revoke the grant with Google. You can review
-                  and revoke access from your{" "}
+                  You can disconnect your personal Gmail, Drive, and Calendar
+                  connection from the integrations page. When the disconnection
+                  completes, ZOOKA removes the stored connection and attempts to
+                  revoke the grant with Google. You can review and revoke access
+                  from your{" "}
                   <a
                     className="underline"
                     href="https://myaccount.google.com/connections"
@@ -296,9 +306,9 @@ async function PrivacyContent() {
                   use it to train generalized AI models.
                 </li>
                 <li>
-                  Gmail, Drive, and Calendar tool results the Agent uses may be
-                  sent to the model provider to generate a reply and may remain
-                  in your chat history after disconnection.
+                  Gmail, Drive, and Calendar tool results that Chat or Agent
+                  uses may be sent to the model provider to generate a reply and
+                  may remain in your chat history after disconnection.
                 </li>
                 <li>
                   ZOOKA will use and transfer information received from Google

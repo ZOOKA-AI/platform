@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, expect, test, vi } from "vitest";
+import { requireTestValue } from "@/tests/helpers/require-test-value";
 import { requireTestMethod } from "./require-test-fixture";
 
 vi.mock("server-only", () => ({}));
@@ -64,10 +65,11 @@ vi.mock("@/lib/agents/command-center", () => ({
 }));
 
 const ORG = "11111111-1111-4111-8111-111111111111";
+const USER = "aaaaaaaa-1111-4111-8111-111111111111";
 const tools = (canManage = true) =>
   createCommanderTools({
     organizationId: ORG,
-    userId: "user-alpha-1",
+    userId: USER,
     canManage,
   });
 
@@ -100,10 +102,68 @@ describe("the bridge offers no way to fake completion", () => {
     const last = created.at(-1) as {
       organizationId: string;
       createdBy: string;
+      actorUserId?: string;
     };
     assert.equal(last.organizationId, ORG, "the tenant comes from the session");
-    assert.equal(last.createdBy, `user:${"user-alpha-1".slice(0, 8)}`);
+    assert.equal(last.createdBy, `user:${USER.slice(0, 8)}`);
+    assert.equal(last.actorUserId, USER);
   });
+
+  test("transfers only the server closure's admitted Agent run and full actor", async () => {
+    const proof = "bbbbbbbb-1111-4111-8111-111111111111";
+    const trusted = createCommanderTools({
+      organizationId: ORG,
+      userId: USER,
+      canManage: true,
+      agentAccessAuthorized: true,
+      agentUsageReservationId: proof,
+    });
+    await requireTestValue(trusted.createExecutionTask.execute)(
+      {
+        title: "Inspect my account",
+        instruction: "Inspect my connected GitHub repository",
+        payload: { tool: "github_repo_inspect", repo: "zooka-ai/platform" },
+        actorUserId: "forged-user",
+        agentUsageReservationId: "forged-proof",
+      } as never,
+      { toolCallId: "trusted-proof", messages: [] } as never
+    );
+    expect(created.at(-1)).toMatchObject({
+      organizationId: ORG,
+      actorUserId: USER,
+      agentUsageReservationId: proof,
+    });
+  });
+
+  test.each([undefined, false])(
+    "Chat cannot queue personal tasks without trusted Agent mode (%s)",
+    async (agentAccessAuthorized) => {
+      const before = created.length;
+      const chat = createCommanderTools({
+        organizationId: ORG,
+        userId: USER,
+        canManage: true,
+        agentAccessAuthorized,
+        // A reservation alone must not imply that Agent mode is active.
+        agentUsageReservationId: "bbbbbbbb-1111-4111-8111-111111111111",
+      });
+      const result = await requireTestValue(chat.createExecutionTask.execute)(
+        {
+          title: "Read my connector",
+          instruction: "Read the connected account in the background",
+          payload: {
+            tool: "connector_read",
+            providerId: "github",
+            operationId: "list_repositories",
+          },
+          agentAccessAuthorized: true,
+        } as never,
+        { toolCallId: "plain-chat", messages: [] } as never
+      );
+      expect(result).toMatchObject({ ok: false, code: "agent_mode_required" });
+      expect(created).toHaveLength(before);
+    }
+  );
 
   test("a gated task is described as gated, not as done", async () => {
     const result = (await requireTestMethod(

@@ -1,11 +1,18 @@
 import "server-only";
 
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { ControlSurface, EmergencyState } from "@/lib/admin/control-types";
 import { limited } from "@/lib/admin/db-limit";
+import {
+  type AdminPersonalViewer,
+  adminApprovalAuditVisibility,
+  adminPersonalViewer,
+  adminTaskVisibility,
+} from "@/lib/admin/personal-visibility";
 import { decideApproval } from "@/lib/agents/command-center";
-import { adminDb } from "@/lib/db/queries";
+import { adminDb, db } from "@/lib/db/queries";
 import { agentApproval, agentTask, platformAuditLog } from "@/lib/db/schema";
+import { runWithCommanderDb } from "@/lib/db/tenant-context";
 import {
   readEmergencyStop,
   writeEmergencyStop,
@@ -45,8 +52,12 @@ function withTimeout<T>(run: () => Promise<T>, label: string): Promise<T> {
   });
 }
 
-export async function getControlSurface(limit = 12): Promise<ControlSurface> {
+export async function getControlSurface(
+  viewer: AdminPersonalViewer | null = null,
+  limit = 12
+): Promise<ControlSurface> {
   const db = adminDb();
+  const actor = adminPersonalViewer(viewer?.organizationId, viewer?.userId);
 
   const [emergency, approvals, events] = await Promise.all([
     readEmergencyStop(),
@@ -62,8 +73,21 @@ export async function getControlSurface(limit = 12): Promise<ControlSurface> {
               taskTitle: agentTask.title,
             })
             .from(agentApproval)
-            .leftJoin(agentTask, eq(agentTask.id, agentApproval.taskId))
-            .where(eq(agentApproval.status, "pending"))
+            .innerJoin(
+              agentTask,
+              and(
+                eq(agentTask.id, agentApproval.taskId),
+                eq(agentTask.organizationId, agentApproval.organizationId)
+              )
+            )
+            .where(
+              and(
+                eq(agentApproval.status, "pending"),
+                actor
+                  ? adminTaskVisibility(actor.organizationId, actor.userId)
+                  : sql`false`
+              )
+            )
             .orderBy(desc(agentApproval.createdAt))
             .limit(limit)
         ),
@@ -82,6 +106,7 @@ export async function getControlSurface(limit = 12): Promise<ControlSurface> {
               metadata: platformAuditLog.metadata,
             })
             .from(platformAuditLog)
+            .where(adminApprovalAuditVisibility(actor))
             .orderBy(desc(platformAuditLog.createdAt))
             .limit(limit)
         ),
@@ -152,23 +177,66 @@ export async function setEmergencyStop(input: {
   return state;
 }
 
-export async function decideApprovalFromAdmin(input: {
-  organizationId: string;
-  approvalId: string;
-  decision: "approved" | "rejected";
-  decidedBy: string;
-  reason?: string;
-}): Promise<void> {
-  await decideApproval(input);
+export async function decideApprovalFromAdmin(
+  input: {
+    organizationId: string;
+    approvalId: string;
+    decision: "approved" | "rejected";
+    decidedBy: string;
+    reason?: string;
+  },
+  runDb: <T>(work: () => Promise<T>) => Promise<T> = (work) => work()
+): Promise<boolean> {
+  const actor = adminPersonalViewer(input.organizationId, input.decidedBy);
+  if (!actor) {
+    return false;
+  }
+  const decided = await runDb(() =>
+    db.transaction(async (tx) => {
+      // Lock both the approval and its proven task owner until the conditional
+      // decision completes. Platform admin status is never personal consent.
+      const [visible] = await tx
+        .select({ id: agentApproval.id })
+        .from(agentApproval)
+        .innerJoin(
+          agentTask,
+          and(
+            eq(agentTask.id, agentApproval.taskId),
+            eq(agentTask.organizationId, agentApproval.organizationId)
+          )
+        )
+        .where(
+          and(
+            eq(agentApproval.id, input.approvalId),
+            eq(agentApproval.status, "pending"),
+            adminTaskVisibility(actor.organizationId, actor.userId)
+          )
+        )
+        .limit(1)
+        .for("update");
+      if (!visible) {
+        return null;
+      }
+      return runWithCommanderDb(tx, () =>
+        decideApproval({
+          ...input,
+          organizationId: actor.organizationId,
+          decidedBy: actor.userId,
+          viewerUserId: actor.userId,
+        })
+      );
+    })
+  );
   await auditAction({
-    actorUserId: input.decidedBy,
+    actorUserId: actor.userId,
     action:
       input.decision === "approved" ? "approval.approve" : "approval.reject",
     target: input.approvalId,
-    outcome: "success",
+    outcome: decided ? "success" : "refused",
     metadata: {
-      organizationId: input.organizationId,
-      reason: input.reason ?? null,
+      organizationId: actor.organizationId,
+      reason: decided ? (input.reason ?? null) : "approval_not_found",
     },
   });
+  return decided !== null;
 }

@@ -116,7 +116,7 @@ export async function hostSite(
     return reply("SAVE_FIRST", 409);
   }
   const runDb = integrationDbPhases({ organizationId: org, userId });
-  const token = await runDb(() => getOAuthAccessToken(org, "vercel"));
+  const token = await runDb(() => getOAuthAccessToken(org, "vercel", userId));
   if (!token) {
     return reply("CONNECT_VERCEL", 409);
   }

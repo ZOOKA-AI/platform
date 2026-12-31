@@ -1,17 +1,18 @@
 import "server-only";
 
 import {
-  getIntegrationTokens,
+  getIntegrationTokenBundle,
   markConnectionError,
-  saveIntegrationConnection,
+  updateIntegrationTokensIfUnchanged,
 } from "@/lib/integrations/catalog";
 import {
   type IntegrationDbPhase,
   inCurrentIntegrationScope,
+  integrationActor,
 } from "@/lib/integrations/db-phase";
 
 const TOKEN_URL = "https://connector.get-ryze.ai/token";
-const MCP_URL = "https://connector.get-ryze.ai/mcp";
+export const RYZE_MCP_ENDPOINT = "https://connector.get-ryze.ai/mcp";
 
 export const RYZE_NOT_CONNECTED =
   "Ryze is not connected for this workspace. Connect it from Settings → Integrations with a Ryze refresh token.";
@@ -32,10 +33,17 @@ async function ryzeSession(
   workspaceId: string,
   runDb: IntegrationDbPhase
 ): Promise<Result<RyzeSession>> {
-  const tokens = await runDb(() => getIntegrationTokens(workspaceId, "ryze"));
+  const actor = integrationActor(runDb, workspaceId);
+  if (!actor) {
+    return { ok: false, error: RYZE_NOT_CONNECTED };
+  }
+  const bundle = await runDb(() =>
+    getIntegrationTokenBundle(workspaceId, "ryze", actor.userId)
+  );
+  const tokens = bundle?.tokens;
   const refresh =
     tokens && typeof tokens.accessToken === "string" ? tokens.accessToken : "";
-  if (!refresh) {
+  if (!refresh || !bundle) {
     return { ok: false, error: RYZE_NOT_CONNECTED };
   }
   const clientId = process.env.RYZE_CLIENT_ID ?? "";
@@ -63,7 +71,9 @@ async function ryzeSession(
     });
     if (response.status === 400 || response.status === 401) {
       const message = "Ryze rejected the refresh token";
-      await runDb(() => markConnectionError(workspaceId, "ryze", message));
+      await runDb(() =>
+        markConnectionError(workspaceId, "ryze", message, actor.userId, bundle)
+      );
       return { ok: false, error: message };
     }
     if (!response.ok) {
@@ -81,18 +91,24 @@ async function ryzeSession(
       return { ok: false, error: "Ryze returned no access token" };
     }
     const refreshToken = payload.refresh_token ?? refresh;
-    if (refreshToken !== refresh) {
-      await runDb(() =>
-        saveIntegrationConnection({
-          workspaceId,
-          providerId: "ryze",
-          tokens: { accessToken: refreshToken, tokenType: "bearer" },
-          scopes: ["ryze-mcp"],
-          displayName: "Ryze Ads",
-          connectedBy: null,
-          expiresAt: null,
-        })
-      );
+    const saved = await runDb(() =>
+      updateIntegrationTokensIfUnchanged({
+        workspaceId,
+        userId: actor.userId,
+        providerId: "ryze",
+        connectionId: bundle.connectionId,
+        previousEncryptedTokens: bundle.encryptedTokens,
+        tokens: { ...tokens, accessToken: refreshToken, tokenType: "bearer" },
+        scopes: ["ryze-mcp"],
+        expiresAt: null,
+      })
+    );
+    if (!saved) {
+      return {
+        ok: false,
+        error:
+          "The Ryze connection changed during refresh. Retry with your current connection.",
+      };
     }
     return { ok: true, data: { accessToken, refreshToken } };
   } catch (error) {
@@ -101,6 +117,24 @@ async function ryzeSession(
       error: error instanceof Error ? error.message : "Ryze refresh failed",
     };
   }
+}
+
+/** Exchange only this workspace's existing Ryze credential. Never expose the refresh token to adapters. */
+export async function getRyzeMcpAccessToken(
+  workspaceId: string,
+  runDb: IntegrationDbPhase
+) {
+  const session = await ryzeSession(workspaceId, runDb);
+  if (session.ok) {
+    return { ok: true, token: session.data.accessToken } as const;
+  }
+  if (session.error === RYZE_NOT_CONNECTED) {
+    return { ok: false, code: "not_connected" } as const;
+  }
+  if (session.error === "Ryze rejected the refresh token") {
+    return { ok: false, code: "reauthorization_required" } as const;
+  }
+  return { ok: false, code: "mcp_unavailable" } as const;
 }
 
 async function mcpRpc(
@@ -116,7 +150,7 @@ async function mcpRpc(
   if (sessionId) {
     headers["mcp-session-id"] = sessionId;
   }
-  const response = await fetch(MCP_URL, {
+  const response = await fetch(RYZE_MCP_ENDPOINT, {
     method: "POST",
     redirect: "error",
     headers,

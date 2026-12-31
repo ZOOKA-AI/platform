@@ -9,14 +9,22 @@ const liveKit = vi.hoisted(() => ({
 }));
 
 vi.mock("livekit-client", () => ({
-  ConnectionState: { Disconnected: "disconnected" },
+  ConnectionState: { Disconnected: "disconnected", Connected: "connected" },
   Room: class {
+    name = "personal";
+    state = "disconnected";
     localParticipant = {};
     remoteParticipants = new Map();
     on = vi.fn();
     off = vi.fn();
-    connect = liveKit.connect;
-    disconnect = liveKit.disconnect;
+    async connect(url: string, token: string) {
+      await liveKit.connect(url, token);
+      this.state = "connected";
+    }
+    async disconnect() {
+      this.state = "disconnected";
+      await liveKit.disconnect();
+    }
   },
   RoomEvent: {
     ParticipantConnected: "participantConnected",
@@ -44,6 +52,10 @@ import {
   ParticipantTile,
 } from "@/components/live-session-console";
 import { createLiveSessionClient, fetchLiveToken } from "@/lib/live/client";
+import {
+  createNativeScreenSession,
+  type NativePort,
+} from "@/lib/live/native-bridge";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -175,5 +187,134 @@ describe("live session console availability", () => {
       "server-issued-token"
     );
     expect(html).toContain("WebSocket connection was refused.");
+  });
+});
+
+describe("native screen destination", () => {
+  const slug = "session-123";
+  const grant = (
+    room: string,
+    url = "wss://live.example.test",
+    expiresAt = 2_000_000_000
+  ) =>
+    Response.json({
+      configured: true,
+      room,
+      url,
+      token: "fixture",
+      expiresAt,
+    });
+
+  test.each([
+    ["workspace", "wss://live.example.test"],
+    ["personal", "wss://other.example.test"],
+    ["", "wss://live.example.test"],
+  ])(
+    "blocks a changed or missing room before posting to Android (%s, %s)",
+    async (room, url) => {
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn()
+          .mockResolvedValueOnce(grant("personal"))
+          .mockResolvedValueOnce(grant(room, url))
+      );
+      const client = createLiveSessionClient();
+      await client.prepare(slug);
+      await client.connect(slug);
+      const port: NativePort = {
+        postMessage: vi.fn(),
+        onmessage: null,
+      };
+      const bridge = createNativeScreenSession(port, vi.fn(), vi.fn());
+      port.onmessage?.({
+        data: { type: "hello", screen: true, screenDocument: "doc" },
+      });
+      await expect(
+        bridge.start(() => client.nativeScreenTarget(slug))
+      ).rejects.toThrow();
+      expect(port.postMessage).not.toHaveBeenCalled();
+    }
+  );
+
+  test("allows a fresh matching grant before and after join", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => grant("personal"))
+    );
+    const client = createLiveSessionClient();
+    await client.prepare(slug);
+    await expect(client.nativeScreenTarget(slug)).resolves.toMatchObject({
+      room: "personal",
+    });
+    await client.connect(slug);
+    await expect(client.nativeScreenTarget(slug)).resolves.toMatchObject({
+      room: "personal",
+    });
+  });
+
+  test("rejects a late native grant after disconnect and rejoin of the same room", async () => {
+    const pending = Promise.withResolvers<Response>();
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(grant("personal"))
+        .mockReturnValueOnce(pending.promise)
+        .mockResolvedValueOnce(grant("personal"))
+    );
+    const client = createLiveSessionClient();
+    await client.connect(slug);
+    const old = client.nativeScreenTarget(slug);
+    await client.disconnect();
+    await client.connect(slug);
+    pending.resolve(grant("personal"));
+    await expect(old).rejects.toThrow(/room changed/i);
+  });
+
+  test("ignores a delayed preparation after a newer one for the same slug", async () => {
+    const pending = Promise.withResolvers<Response>();
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockReturnValueOnce(pending.promise)
+        .mockImplementation(async () => grant("personal"))
+    );
+    const client = createLiveSessionClient();
+    const old = client.prepare(slug);
+    await client.prepare(slug);
+    pending.resolve(grant("workspace"));
+    await expect(old).rejects.toThrow(/room changed/i);
+    await expect(client.nativeScreenTarget(slug)).resolves.toMatchObject({
+      room: "personal",
+    });
+  });
+
+  test("rejects a room change on expiry before connecting", async () => {
+    liveKit.connect.mockClear();
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(grant("personal", undefined, 1))
+        .mockResolvedValueOnce(grant("workspace"))
+    );
+    const client = createLiveSessionClient();
+    await client.prepare(slug);
+    await expect(client.connect(slug)).rejects.toThrow(/room changed/i);
+    expect(liveKit.connect).not.toHaveBeenCalled();
+  });
+
+  test("checks the actual joined room", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => grant("workspace"))
+    );
+    const client = createLiveSessionClient();
+    await expect(client.connect(slug)).rejects.toThrow(/room changed/i);
+    await expect(client.nativeScreenTarget(slug)).rejects.toThrow(
+      /room changed/i
+    );
   });
 });

@@ -20,6 +20,7 @@ import { useBilling } from "@/components/billing-provider";
 import { ZookaLogoV2 } from "@/components/brand/zooka-logo";
 import { PlusIcon, TrashIcon } from "@/components/icons";
 import { ManageAccountButton } from "@/components/manage-account-button";
+import { AppOptions } from "@/components/pwa-install";
 import { RenameWorkspaceDialog } from "@/components/rename-workspace-dialog";
 import {
   getChatHistoryPaginationKey,
@@ -50,6 +51,7 @@ import { WorkspaceNavigationSearch } from "@/components/workspace-navigation-sea
 import { copy } from "@/lib/copy";
 import {
   isWorkspaceNavigationPath,
+  normalizeWorkspaceNavigationPath,
   workspaceNavigationFor,
   navigationSections as workspaceNavigationSections,
 } from "@/lib/navigation";
@@ -90,7 +92,7 @@ export function AppSidebar({
   const canRename = role === "owner" || role === "admin";
   const [showRenameDialog, setShowRenameDialog] = useState(false);
   const router = useRouter();
-  const pathname = usePathname() ?? "/";
+  const pathname = normalizeWorkspaceNavigationPath(usePathname() ?? "/");
   const { setOpenMobile, state, isMobile, toggleSidebar } = useSidebar();
   // Collapsed on a desktop screen = a narrow rail of center icons, never nothing:
   // navigation must stay reachable whatever the saved sidebar state is.
@@ -454,6 +456,7 @@ export function AppSidebar({
               onNavigate={() => setOpenMobile(false)}
             />
             <ManageAccountButton className="w-full" />
+            <AppOptions lang={lang} />
           </div>
           <SidebarHistory isArabic={lang === "ar"} user={user} />
         </SidebarContent>

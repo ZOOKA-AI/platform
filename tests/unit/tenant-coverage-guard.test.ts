@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
  */
 
 const DB_MODULES = [
+  "@/lib/admin/control",
   "@/lib/db/queries",
   "@/lib/db/leads",
   "@/lib/db/mcp-keys",
@@ -38,6 +39,9 @@ const SCOPE_MARKERS = [
   // Provider routes commit authenticated DB phases around external I/O instead
   // of keeping a request transaction open across the provider call.
   "runInTenantPhase(",
+  // Personal connector callers bind the authenticated organization/user once;
+  // this factory opens a short runInTenantPhase for every DB-only callback.
+  "integrationDbPhases(",
 ];
 
 /**
@@ -59,8 +63,6 @@ const EXEMPT: Record<string, string> = {
     "super-admin partner writes (requirePlatformRole super_admin), audited, not tenant data",
   "app/api/admin/migrate/route.ts":
     "token-gated schema migration, no tenant scope",
-  "app/api/admin/control/route.ts":
-    "platform-admin gated (requirePlatformRole), audited platform switches and approvals, intentionally cross-tenant",
   "app/api/admin/overview/route.ts":
     "platform-admin gated (requirePlatformRole) overview of the admin's workspace",
   "app/api/admin/users/route.ts":
@@ -83,7 +85,7 @@ function walk(dir: string, out: string[] = []): string[] {
     if (entry.isDirectory()) {
       walk(full, out);
     } else if (/\.tsx?$/.test(entry.name)) {
-      out.push(full);
+      out.push(full.split(sep).join("/"));
     }
   }
   return out;

@@ -29,6 +29,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { useLocalStorage, useWindowSize } from "usehooks-ts";
+import { DeviceCheck } from "@/components/agent/device-check";
 import { useAgentStarter } from "@/components/agent-starter";
 import {
   ModelSelector,
@@ -165,10 +166,13 @@ function PureMultimodalInput({
         ? "تم بلوغ الحد الشهري لتشغيلات الوكيل. راجع الباقة والاستخدام."
         : "Monthly agent run limit reached. See Plan and usage.";
   } else {
-    agentModeUnavailableMessage =
-      lang === "ar"
-        ? "يتطلب وضع الوكيل خطة Pro أو Business."
-        : "Agent mode requires a Pro or Business plan.";
+    agentModeUnavailableMessage = isGuest
+      ? lang === "ar"
+        ? "سجّل الدخول لربط الخدمات وقراءة بياناتها مجانًا. تنفيذ الوكيل يحتاج خطة مدفوعة."
+        : "Sign in to connect services and read their data for free. Agent actions require a paid plan."
+      : lang === "ar"
+        ? "المحادثة تقرأ بيانات موصلاتك مجانًا. التنفيذ يحتاج وضع الوكيل بخطة مدفوعة."
+        : "Chat can read connector data on Free. Actions require paid Agent mode.";
   }
   let agentModeTooltip = agentModeUnavailableMessage;
   if (agentModeAllowed) {
@@ -839,7 +843,9 @@ function PureMultimodalInput({
             }
             ref={textareaRef}
             rows={1}
-            style={{ maxHeight: "min(360px, 40dvh)" }}
+            style={{
+              maxHeight: "min(360px, var(--composer-draft-cap, 40dvh))",
+            }}
             value={input}
           />
           {starter.hint}
@@ -992,7 +998,15 @@ function PureMultimodalInput({
             >
               <AudioLines className="size-4" />
             </Button>
-            <LiveSessionConsole lang={lang} slug={chatId} />
+            <LiveSessionConsole
+              key={JSON.stringify([
+                organizationId,
+                chatId,
+                selectedVisibilityType,
+              ])}
+              lang={lang}
+              slug={chatId}
+            />
             <RealtimeVoiceControl lang={lang} />
           </PromptInputTools>
 
@@ -1078,8 +1092,8 @@ function PureMultimodalInput({
               data-testid="agent-mode-hint"
             >
               {lang === "ar"
-                ? "المحادثة العادية لا تستخدم أدواتك. فعّل «الوكيل» ليقرأ Gmail وDrive والتقويم ويبحث في الويب."
-                : "Plain chat does not use your tools. Turn on “Agent” to read Gmail, Drive and Calendar and search the web."}
+                ? "المحادثة تقرأ بيانات موصلاتك فقط. فعّل «الوكيل» لتنفيذ الإجراءات المتاحة ضمن صلاحياتك وحدود خطتك."
+                : "Chat only reads your connector data. Turn on Agent mode for available actions within your permissions and plan limits."}
             </p>
           )
         ) : (
@@ -1087,6 +1101,7 @@ function PureMultimodalInput({
             {agentModeUnavailableMessage}
           </p>
         )}
+        {agentModeAllowed && agentMode && <DeviceCheck lang={lang} />}
         {agentMode && messages.length === 0 ? (
           <p
             className="text-muted-foreground px-2 pt-1 text-xs"
@@ -1291,6 +1306,13 @@ function PureModelSelectorCompact({
   onModelChange?: (modelId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    // This shortcut opens only the chooser. Selection and availability checks
+    // remain with the composer. Never submit a message from the URL.
+    if (new URLSearchParams(window.location.search).get("panel") === "models") {
+      setOpen(true);
+    }
+  }, []);
   const { unitsByPlan, ready } = availability;
   const { plan } = useBilling();
   const units = unitsByPlan[plan] ?? unitsByPlan.pro ?? {};

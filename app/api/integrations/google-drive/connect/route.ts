@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import { assertCanConnect } from "@/lib/billing/assert-entitlement";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import {
   createGoogleDriveCodeChallenge,
   createGoogleDriveCodeVerifier,
@@ -19,18 +19,25 @@ import {
 import { rememberReturnTo } from "@/lib/integrations/oauth/return-to";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 
-async function GETImpl(request: Request) {
-  const context = await requireWorkspaceRole("admin");
+export async function GET(request: Request) {
+  const context = await requireWorkspaceRole("member");
   if (!context || context.user.type !== "regular") {
     return NextResponse.json(
-      { error: "Workspace admin access required." },
+      { error: "Sign in to connect your own account." },
       {
         status: 403,
       }
     );
   }
 
-  const entitlements = await getWorkspaceEntitlements(context.organizationId);
+  const runDb = integrationDbPhases({
+    organizationId: context.organizationId,
+    userId: context.user.id,
+  });
+  const entitlements = await getWorkspaceEntitlements(
+    context.organizationId,
+    runDb
+  );
   /*
    * The billing status and the plan contract must agree before a connector is
    * opened; assertCanConnect is the same rule the marketing page promises.
@@ -62,6 +69,7 @@ async function GETImpl(request: Request) {
       { status: 400 }
     );
   }
+
   const { nonce, cookie } = await createGoogleDriveOAuthState(
     context.organizationId,
     context.user.id,
@@ -97,7 +105,3 @@ async function GETImpl(request: Request) {
   response.cookies.set(GOOGLE_DRIVE_VERIFIER_COOKIE, verifier, cookieOptions);
   return rememberReturnTo(response, request);
 }
-
-// Tenant-scoped exports: every query runs inside the caller's tenant
-// transaction, so row level security is evaluated for this workspace.
-export const GET = withRequestTenantHandler(GETImpl);

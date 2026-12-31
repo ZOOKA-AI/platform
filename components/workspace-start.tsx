@@ -4,11 +4,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { useBilling } from "@/components/billing-provider";
+import { WorkspaceViewHomePanel } from "@/components/workspace-view-home-panel";
 import { prepareWorkspaceDraft } from "@/lib/chat/workspace-draft";
 import { MAX_CHAT_TEXT_LENGTH } from "@/lib/chat-input-limit";
 
 export function WorkspaceStart({ userId }: { userId: string }) {
-  const { lang, canUseAgentMode, isGuest, organizationId } = useBilling();
+  const { lang, canUseAgentMode, isGuest, organizationId, workspaceRole } =
+    useBilling();
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [failed, setFailed] = useState(false);
@@ -30,7 +32,7 @@ export function WorkspaceStart({ userId }: { userId: string }) {
     }
   }
 
-  return (
+  const composer = (
     <form
       className="mt-3 max-w-2xl space-y-2 sm:mt-4"
       onSubmit={(event) => {
@@ -108,5 +110,19 @@ export function WorkspaceStart({ userId }: { userId: string }) {
         </p>
       )}
     </form>
+  );
+
+  return (
+    <>
+      {composer}
+      <WorkspaceViewHomePanel
+        canUseAgentMode={canUseAgentMode}
+        isGuest={isGuest}
+        lang={lang}
+        organizationId={organizationId}
+        role={workspaceRole}
+        userId={userId}
+      />
+    </>
   );
 }

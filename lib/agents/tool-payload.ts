@@ -6,6 +6,35 @@ import { skillBundleNames } from "@/lib/workspace/skills/validation";
 
 export const declaredTaskPayload = z.union([
   namedGithubProbePayload,
+  z
+    .object({
+      tool: z.literal("github_repo_inspect"),
+      repo: z
+        .string()
+        .max(200)
+        .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/),
+      paths: z.array(z.string().max(300)).max(5).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      tool: z.literal("vercel_deployment_inspect"),
+      project: z.string().min(1).max(200).optional(),
+      projectId: z
+        .string()
+        .max(200)
+        .regex(/^prj_[A-Za-z0-9]+$/)
+        .optional(),
+    })
+    .strict(),
+  z.object({ tool: z.literal("connector_status") }).strict(),
+  z
+    .object({
+      tool: z.literal("connector_read"),
+      providerId: z.string().min(1).max(100),
+      operationId: z.string().min(1).max(100),
+    })
+    .strict(),
   z.object({ tool: z.literal("load_skill"), names: skillBundleNames }).strict(),
 ]);
 
@@ -46,7 +75,8 @@ export function defaultToolPayload(tool: string): ToolPayload {
 const ACCEPTED: Record<string, string[]> = {
   github_repo_inspect: ["repo", "paths"],
   github_repo_probe: ["repo", "secretName"],
-  vercel_deployment_inspect: ["project"],
+  vercel_deployment_inspect: ["project", "projectId"],
+  connector_read: ["providerId", "operationId"],
   workspace_readiness_inspect: ["label"],
   load_skill: ["name", "names"],
   project_document_create: ["title", "brief", "projectId"],

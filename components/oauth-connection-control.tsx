@@ -15,6 +15,7 @@ interface Status {
 
 export function OAuthConnectionControl({
   provider,
+  displayedOrganizationId,
   label,
   tokenHint,
   canManage,
@@ -22,6 +23,7 @@ export function OAuthConnectionControl({
   allowToken = true,
 }: {
   provider: "github" | "vercel" | "x" | "meta" | "linkedin";
+  displayedOrganizationId: string;
   label: string;
   tokenHint: string;
   canManage: boolean;
@@ -65,6 +67,7 @@ export function OAuthConnectionControl({
         status?.credentialSource === "workspace" ? "?credential=workspace" : "";
       const response = await fetch(`/api/integrations/${provider}${target}`, {
         method: "DELETE",
+        headers: { "x-displayed-organization-id": displayedOrganizationId },
       });
       if (!response.ok) {
         setError(
@@ -97,7 +100,10 @@ export function OAuthConnectionControl({
     try {
       const response = await fetch(`/api/integrations/${provider}/token`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          "x-displayed-organization-id": displayedOrganizationId,
+        },
         body: JSON.stringify({ token }),
       });
       const data = (await response.json()) as {
@@ -108,13 +114,17 @@ export function OAuthConnectionControl({
       };
       if (!response.ok) {
         const messages: Record<string, { ar: string; en: string }> = {
+          workspace_selection_changed: {
+            ar: "تغيرت مساحة العمل. حدّث الصفحة قبل المتابعة.",
+            en: "Workspace changed. Refresh before continuing.",
+          },
           token_rejected: {
             ar: "التوكن مرفوض من المزوّد. تأكد من الصلاحيات.",
             en: "The provider rejected the token. Check its scopes.",
           },
           upgrade_required: {
-            ar: "ربط التكاملات متاح في الباقات المدفوعة.",
-            en: "Connecting integrations requires a paid plan.",
+            ar: "تعذّر بدء الربط. حدّث الصفحة وتحقق من صلاحياتك في مساحة العمل.",
+            en: "Could not start the connection. Refresh the page and check your workspace permissions.",
           },
           provider_unreachable: {
             ar: "تعذّر الوصول للمزوّد. أعد المحاولة.",
@@ -202,8 +212,8 @@ export function OAuthConnectionControl({
             confirmLabel={isArabic ? "فصل الحساب" : "Disconnect"}
             description={
               isArabic
-                ? `سيُزال اتصال ${label} من مساحة العمل.`
-                : `The ${label} connection will be removed from this workspace.`
+                ? `سيُفصل حساب ${label} الخاص بك.`
+                : `Your own ${label} account will be disconnected.`
             }
             disabled={busy}
             lang={lang}
@@ -243,8 +253,8 @@ export function OAuthConnectionControl({
             confirmLabel={isArabic ? "فصل الحساب" : "Disconnect"}
             description={
               isArabic
-                ? `سيُزال اتصال ${label} من مساحة العمل.`
-                : `The ${label} connection will be removed from this workspace.`
+                ? `سيُفصل حساب ${label} الخاص بك.`
+                : `Your own ${label} account will be disconnected.`
             }
             disabled={busy}
             lang={lang}
@@ -277,8 +287,8 @@ export function OAuthConnectionControl({
     return (
       <p className="text-muted-foreground text-xs">
         {isArabic
-          ? "مالك المساحة أو المسؤول فقط يمكنه الربط."
-          : "Only a workspace owner or admin can connect."}
+          ? "سجّل الدخول لربط حساباتك الشخصية وإدارتها."
+          : "Sign in to connect and manage your own accounts."}
       </p>
     );
   }

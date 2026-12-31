@@ -20,9 +20,17 @@ vi.mock("@/lib/auth/workspace", () => ({
     role: "owner",
     user: { id: "a", type: "regular" },
   }),
+  requireWorkspaceRole: async () => ({
+    organizationId: "workspace-a",
+    role: "owner",
+    user: { id: "a", type: "regular" },
+  }),
 }));
 vi.mock("@/lib/db/request-tenant", () => ({
   withRequestTenantHandler: (fn: unknown) => fn,
+}));
+vi.mock("@/lib/integrations/db-phase", () => ({
+  integrationDbPhases: () => (work: () => Promise<unknown>) => work(),
 }));
 
 import { POST } from "@/app/api/integrations/[provider]/token/route";
@@ -34,6 +42,7 @@ function connect() {
   return POST(
     new Request("https://example.test/api/integrations/namecheap/token", {
       method: "POST",
+      headers: { "x-displayed-organization-id": "workspace-a" },
       body: JSON.stringify({ token }),
     }),
     { params: Promise.resolve({ provider: "namecheap" }) }
@@ -65,5 +74,5 @@ test("Namecheap needs successful readback in the same tenant", async () => {
     connected: true,
     encryptedRoundTrip: true,
   });
-  expect(f.read).toHaveBeenCalledWith("workspace-a", "namecheap");
+  expect(f.read).toHaveBeenCalledWith("workspace-a", "namecheap", "a");
 });

@@ -3,6 +3,7 @@ import { resolveWorkspaceCredential } from "@/lib/agents/worker-credentials";
 import { createConnectorTools } from "@/lib/ai/tools/connectors";
 import { runConnectorOperation } from "@/lib/integrations/connectors/execute";
 import { probeIntegration } from "@/lib/integrations/connectors/probe";
+import { requireTestValue } from "@/tests/helpers/require-test-value";
 import { requireTestMethod } from "./require-test-fixture";
 
 vi.mock("@/lib/agents/worker-credentials", () => ({
@@ -25,6 +26,21 @@ afterEach(({ expect }) => {
 });
 
 describe("chat connector descriptions", () => {
+  it("preserves the originating chat in a connector setup link", async () => {
+    const tools = createConnectorTools("workspace-a", "user-a", {
+      chatId: "synthetic-chat",
+    });
+    const result = await requireTestValue(tools.describeConnector.execute)(
+      { providerId: "n8n" },
+      options
+    );
+    expect(result).toMatchObject({
+      connectUrl:
+        "/settings/integrations?advanced=n8n&returnTo=%2Fchat%2Fsynthetic-chat#connector-settings",
+      authenticationVerified: false,
+    });
+  });
+
   it.each([
     {
       providerId: "github",

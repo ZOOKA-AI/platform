@@ -44,8 +44,8 @@ export function ConnectorStatusPanel({ chatId }: { chatId: string }) {
           <SheetTitle>{ar ? "مركز الاتصال الذكي" : "Smart Connect"}</SheetTitle>
           <SheetDescription>
             {ar
-              ? "الحالة من الخادم. «مُتحقق» تعني أن قراءة حية نجحت الآن. بعد الربط نعود لهذه المحادثة ونستأنف طلبك."
-              : "Status from the server. Verified means a live read succeeded just now. After connecting we return here and resume your request."}
+              ? "هنا اتصالات حساباتك أنت. «مُتحقق» تعني أن قراءة حية نجحت الآن. بعد موافقتك على الربط نعود لهذه المحادثة لمتابعة طلبك؛ وتبقى موافقات التنفيذ مطلوبة."
+              : "These are your own account connections. Verified means a live read succeeded just now. After you authorize a connection, return here to continue your request; action approvals are still required."}
           </SheetDescription>
         </SheetHeader>
         <div className="px-4 pb-6">

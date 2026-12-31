@@ -23,6 +23,7 @@ export function TokenConnectionControl({
   allowTokenReplacement = false,
   canConnect = true,
   provider,
+  displayedOrganizationId,
   label,
   tokenHint,
   canManage,
@@ -33,6 +34,7 @@ export function TokenConnectionControl({
   allowTokenReplacement?: boolean;
   canConnect?: boolean;
   provider: string;
+  displayedOrganizationId: string;
   label: string;
   tokenHint: string;
   canManage: boolean;
@@ -85,7 +87,10 @@ export function TokenConnectionControl({
     try {
       const response = await fetch(`/api/integrations/${provider}/token`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-displayed-organization-id": displayedOrganizationId,
+        },
         body: JSON.stringify({ token }),
       });
       const payload = (await response.json().catch(() => ({}))) as Record<
@@ -99,6 +104,9 @@ export function TokenConnectionControl({
       ) {
         const code = typeof payload.error === "string" ? payload.error : "";
         const map: Record<string, string> = {
+          workspace_selection_changed: isArabic
+            ? "تغيرت مساحة العمل. حدّث الصفحة قبل المتابعة."
+            : "Workspace changed. Refresh before continuing.",
           invalid_token: isArabic
             ? "التوكن قصير جدًا."
             : "That token is too short.",
@@ -109,8 +117,8 @@ export function TokenConnectionControl({
             ? "تعذّر الوصول إلى المزوّد."
             : "Could not reach the provider.",
           upgrade_required: isArabic
-            ? "الخطة الحالية لا تسمح بربط التكاملات."
-            : "Your plan does not allow integrations.",
+            ? "تعذّر بدء الربط. حدّث الصفحة وتحقق من صلاحياتك في مساحة العمل."
+            : "Could not start the connection. Refresh the page and check your workspace permissions.",
         };
         setError(
           map[code] ??
@@ -147,10 +155,20 @@ export function TokenConnectionControl({
     try {
       const response = await fetch(`/api/integrations/${provider}`, {
         method: "DELETE",
+        headers: { "x-displayed-organization-id": displayedOrganizationId },
       });
       if (!response.ok) {
+        const payload = (await response.json().catch(() => ({}))) as {
+          error?: string;
+        };
         setError(
-          isArabic ? "تعذّر فصل الحساب." : "Could not disconnect the account."
+          payload.error === "workspace_selection_changed"
+            ? isArabic
+              ? "تغيرت مساحة العمل. حدّث الصفحة قبل المتابعة."
+              : "Workspace changed. Refresh before continuing."
+            : isArabic
+              ? "تعذّر فصل الحساب."
+              : "Could not disconnect the account."
         );
         return;
       }
@@ -172,8 +190,8 @@ export function TokenConnectionControl({
     return (
       <p className="text-muted-foreground text-xs">
         {isArabic
-          ? "مالك المساحة أو المسؤول فقط يمكنه الربط."
-          : "Only a workspace owner or admin can connect."}
+          ? "سجّل الدخول لربط حساباتك الشخصية وإدارتها."
+          : "Sign in to connect and manage your own accounts."}
       </p>
     );
   }
@@ -212,8 +230,8 @@ export function TokenConnectionControl({
               confirmLabel={isArabic ? "فصل" : "Disconnect"}
               description={
                 isArabic
-                  ? `سيُزال اتصال ${label} من مساحة العمل.`
-                  : `The ${label} connection will be removed from this workspace.`
+                  ? `سيُفصل حساب ${label} الخاص بك.`
+                  : `Your own ${label} account will be disconnected.`
               }
               disabled={busy}
               lang={lang}

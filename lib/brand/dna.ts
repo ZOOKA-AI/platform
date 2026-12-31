@@ -109,6 +109,7 @@ function parseDna(raw: string): BrandDna | null {
 }
 
 export async function generateBrandDna({
+  runDb = (work) => work(),
   organizationId,
   userId,
   url,
@@ -116,6 +117,7 @@ export async function generateBrandDna({
   organizationId: string;
   userId: string;
   url: string;
+  runDb?: <T>(work: () => Promise<T>) => Promise<T>;
 }): Promise<BrandDna> {
   if (!isPublicUrl(url)) {
     throw new Error("invalid_url");
@@ -142,13 +144,15 @@ export async function generateBrandDna({
     throw new Error("dna_parse_failed");
   }
 
-  await saveAgentMemory({
-    importance: 9,
-    key: MEMORY_KEY,
-    organizationId,
-    userId,
-    value: JSON.stringify(dna),
-  });
+  await runDb(() =>
+    saveAgentMemory({
+      importance: 9,
+      key: MEMORY_KEY,
+      organizationId,
+      userId,
+      value: JSON.stringify(dna),
+    })
+  );
 
   return dna;
 }
