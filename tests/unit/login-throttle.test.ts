@@ -24,11 +24,12 @@ describe("password sign-in throttle", () => {
   });
 
   it("is wired into the credentials provider before the user lookup", () => {
-    const source = readFileSync("app/(auth)/auth.ts", "utf8");
-    const authorize = source.slice(source.indexOf("Credentials({"));
-    expect(authorize.indexOf("loginAttemptAllowed(")).toBeGreaterThan(-1);
-    expect(authorize.indexOf("loginAttemptAllowed(")).toBeLessThan(
-      authorize.indexOf("getUser(email)")
-    );
+    const provider = readFileSync("app/(auth)/auth.ts", "utf8");
+    expect(provider).toContain("authorize: authorizePasswordAccount");
+    const authorize = readFileSync("lib/auth/password-login.ts", "utf8");
+    const throttle = authorize.indexOf("loginAttemptAllowed(");
+    const lookup = authorize.indexOf("verifyLoginPassword(");
+    expect(throttle).toBeGreaterThan(-1);
+    expect(lookup).toBeGreaterThan(throttle);
   });
 });

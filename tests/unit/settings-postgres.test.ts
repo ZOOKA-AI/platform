@@ -46,6 +46,7 @@ beforeAll(async () => {
   });
   state.db = {
     ...wrap(db),
+    select: db.select.bind(db),
     transaction: <T>(work: (store: ReturnType<typeof wrap>) => Promise<T>) =>
       db.transaction((tx) => work(wrap(tx))),
   };

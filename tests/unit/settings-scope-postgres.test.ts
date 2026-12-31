@@ -64,6 +64,7 @@ beforeAll(async () => {
   });
   state.db = {
     ...normalize(db),
+    select: db.select.bind(db),
     transaction: <T>(fn: (tx: ReturnType<typeof normalize>) => Promise<T>) =>
       db.transaction((tx) => fn(normalize(tx))),
   };
