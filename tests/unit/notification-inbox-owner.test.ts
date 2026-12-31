@@ -20,8 +20,12 @@ vi.mock("@/lib/auth/workspace", () => ({
   }),
 }));
 vi.mock("@/lib/agents/commander-scope", () => ({
-  // Deliberately bypass RLS so the route's own application predicates are tested.
-  withCommanderScope: (workspace: string, work: () => Promise<unknown>, viewer: string) => {
+  // Keep scope calls observable; each case selects the SQL role explicitly.
+  withCommanderScope: (
+    workspace: string,
+    work: () => Promise<unknown>,
+    viewer: string
+  ) => {
     state.scopes.push([workspace, viewer]);
     return work();
   },
@@ -29,7 +33,9 @@ vi.mock("@/lib/agents/commander-scope", () => ({
 vi.mock("@/lib/db/queries", () => ({
   db: {
     execute: async (query: SQL) => {
-      if (!state.database) throw new Error("inbox fixture not initialized");
+      if (!state.database) {
+        throw new Error("inbox fixture not initialized");
+      }
       // The production driver returns an array; PGlite returns a rows envelope.
       return (await state.database.execute(query)).rows;
     },
@@ -94,7 +100,12 @@ beforeAll(async () => {
     CREATE TABLE "AgentDecision" (id uuid PRIMARY KEY, "organizationId" varchar, "taskId" uuid);
   `);
   // Replay the real personal actor RLS migration on an isolated minimal schema.
-  await pg.exec(readFileSync("lib/db/migrations/pending/0083_task_actor_identity.sql", "utf8"));
+  await pg.exec(
+    readFileSync(
+      "lib/db/migrations/pending/0083_task_actor_identity.sql",
+      "utf8"
+    )
+  );
   await pg.exec(`
     CREATE POLICY tenant_task ON "AgentTask" FOR ALL
       USING ("organizationId" = current_setting('app.organization_id', true));
@@ -104,14 +115,32 @@ beforeAll(async () => {
     GRANT USAGE ON SCHEMA public TO inbox_fixture_reader;
     GRANT SELECT ON "AgentTask", "AgentApproval", "OrganizationMember" TO inbox_fixture_reader;
   `);
-  await pg.query('INSERT INTO "OrganizationMember" VALUES ($1,$2),($1,$3),($4,$2)', [org, ownerA, ownerB, otherOrg]);
+  await pg.query(
+    'INSERT INTO "OrganizationMember" VALUES ($1,$2),($1,$3),($4,$2)',
+    [org, ownerA, ownerB, otherOrg]
+  );
   state.database = drizzle(pg);
   const a = await task(org, ownerA, "private A", "github_repo_inspect");
   const b = await task(org, ownerB, "private B", "github_repo_inspect");
   const internal = await task(org, null, "shared internal", "load_skill");
-  const legacy = await task(org, null, "ambiguous legacy", "github_repo_inspect");
-  const foreign = await task(otherOrg, ownerA, "foreign private", "github_repo_inspect");
-  const foreignInternal = await task(otherOrg, null, "foreign internal", "load_skill");
+  const legacy = await task(
+    org,
+    null,
+    "ambiguous legacy",
+    "github_repo_inspect"
+  );
+  const foreign = await task(
+    otherOrg,
+    ownerA,
+    "foreign private",
+    "github_repo_inspect"
+  );
+  const foreignInternal = await task(
+    otherOrg,
+    null,
+    "foreign internal",
+    "load_skill"
+  );
   await approval(org, a, "2026-01-01T00:00:00Z");
   await approval(org, a); // only the newest approval for the same task
   await approval(org, b);
@@ -131,32 +160,48 @@ it.each([
   { viewer: ownerB, ownTitle: "private B", enforceRls: false },
   { viewer: ownerA, ownTitle: "private A", enforceRls: true },
   { viewer: ownerB, ownTitle: "private B", enforceRls: true },
-])("returns only caller and allowed internal rows (RLS=$enforceRls)", async ({ viewer, ownTitle, enforceRls }) => {
-  state.userId = viewer;
-  state.organizationId = org;
-  state.scopes = [];
-  await pg.query("SELECT set_config('app.organization_id',$1,false), set_config('app.user_id',$2,false)", [org, viewer]);
-  if (enforceRls) await pg.exec("SET ROLE inbox_fixture_reader");
-  try {
-    const response = await GET();
-    expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toContain("no-store");
-    expect(state.scopes).toEqual([[org, viewer], [org, viewer], [org, viewer]]);
-    const inbox: Inbox = await response.json();
-    expect(inbox.unavailable).toEqual([]);
-    expect(inbox.userId).toBe(viewer);
-    expect(inbox.organizationId).toBe(org);
-    const tasks = inbox.items
-      .filter((item) => item.category === "task")
-      .map((item) => item.title)
-      .sort();
-    const approvals = inbox.items
-      .filter((item) => item.category === "approval")
-      .map((item) => item.title);
-    expect(tasks).toEqual([ownTitle, "shared internal"].sort());
-    expect(approvals).toHaveLength(3);
-    expect(approvals).toEqual(expect.arrayContaining([ownTitle, "shared internal", null]));
-  } finally {
-    if (enforceRls) await pg.exec("RESET ROLE");
+])(
+  "returns only caller and allowed internal rows (RLS=$enforceRls)",
+  async ({ viewer, ownTitle, enforceRls }) => {
+    state.userId = viewer;
+    state.organizationId = org;
+    state.scopes = [];
+    await pg.query(
+      "SELECT set_config('app.organization_id',$1,false), set_config('app.user_id',$2,false)",
+      [org, viewer]
+    );
+    if (enforceRls) {
+      await pg.exec("SET ROLE inbox_fixture_reader");
+    }
+    try {
+      const response = await GET();
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      expect(state.scopes).toEqual([
+        [org, viewer],
+        [org, viewer],
+        [org, viewer],
+      ]);
+      const inbox: Inbox = await response.json();
+      expect(inbox.unavailable).toEqual([]);
+      expect(inbox.userId).toBe(viewer);
+      expect(inbox.organizationId).toBe(org);
+      const tasks = inbox.items
+        .filter((item) => item.category === "task")
+        .map((item) => item.title)
+        .sort();
+      const approvals = inbox.items
+        .filter((item) => item.category === "approval")
+        .map((item) => item.title);
+      expect(tasks).toEqual([ownTitle, "shared internal"].sort());
+      expect(approvals).toHaveLength(3);
+      expect(approvals).toEqual(
+        expect.arrayContaining([ownTitle, "shared internal", null])
+      );
+    } finally {
+      if (enforceRls) {
+        await pg.exec("RESET ROLE");
+      }
+    }
   }
-});
+);

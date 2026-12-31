@@ -280,12 +280,17 @@ export async function seed(db) {
     await tx`select set_config('app.organization_id',${owner.org},true)`;
     for (const [viewer, expected] of [[owner.user, 1], [sharedUser, 0], [principals[0].user, 0]]) {
       await tx`select set_config('app.user_id',${viewer},true)`;
+      await tx`select set_config('request.jwt.claims',${JSON.stringify({ sub: viewer, role: "authenticated" })},true)`;
+      await tx`select set_config('request.jwt.claim.sub',${viewer},true)`;
       const [result] = await tx`select current_user as role,
+        app_tenant_subject() as subject,
+        app_is_org_member(current_setting('app.organization_id')) as member,
         row_security_active('"AgentTask"') and row_security_active('"AgentApproval"') as forced_scope,
         (select count(*)::int from "AgentTask" where id=${personalTask}) as task_count,
         (select count(*)::int from "AgentApproval" where "taskId"=${personalTask}) as approval_count`;
       deepStrictEqual({ ...result }, {
-        role: "zooka_runtime", forced_scope: true, task_count: expected, approval_count: expected,
+        role: "zooka_runtime", subject: viewer, member: viewer !== principals[0].user,
+        forced_scope: true, task_count: expected, approval_count: expected,
       }, "Actor-bound browser task and approval are visible only to their authorized actor");
       if (expected === 0) {
         const denied = await tx`update "AgentTask" set title=title where id=${personalTask} returning id`;
