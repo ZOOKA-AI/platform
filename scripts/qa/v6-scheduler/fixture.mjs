@@ -252,7 +252,7 @@ export async function seed(db) {
   for (const [principal, tool, age] of [
     [principals[0], "load_skill", 25],
     [principals[0], "studio_ai_generate", 0],
-    [principals[1], "browser_task_run", 0],
+    [principals[1], "studio_ai_generate", 0],
   ]) {
     const id = randomUUID();
     const payload =

@@ -46,6 +46,9 @@ test("chat tools and both layouts control only their bound Chromium tab", async 
     await pg.exec(await readFile(join("lib/db/migrations", file), "utf8"));
   }
   await pg.exec(
+    'ALTER TABLE "AgentTask" ADD COLUMN IF NOT EXISTS "actorUserId" uuid'
+  );
+  await pg.exec(
     'CREATE TABLE "Chat"(id uuid primary key, "userId" uuid, "organizationId" uuid,visibility text, "deletedAt" timestamp)'
   );
   await pg.exec(`
