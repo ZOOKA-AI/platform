@@ -23,6 +23,9 @@ STORAGE = "storage.tar.gz.enc"
 FORMAT = "zooka-pair-v2"
 CIPHER = "aes-256-cbc-pbkdf2-sha256-200000"
 CHUNK = 1024 * 1024
+QA_MODE = "ZOOKA_QA_INTERACTIVE_ZERO_STORAGE"
+# SHA256(project_ref + "|" + region), pinned to eu-personal-preview-20261208.
+QA_EU_BINDING = "edcf17d5933f856b2c5d2041df5e8486b6ef9ec7d3110cdb8977883270b2aacb"
 
 
 class Refused(Exception):
@@ -250,16 +253,35 @@ SELECT NOT EXISTS (
 
 
 @contextlib.contextmanager
-def transaction(database, work, begin):
+def transaction(database, work, begin, *, qa=None):
     # Keep the same session for snapshot export, or for restore + ACL/RLS verification.
     # A closed pipe before COMMIT rolls back DDL and rows together.
-    with subprocess.Popen(["psql", "-X", "-qAtw", "--set=ON_ERROR_STOP=1", "--dbname", database],
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                          text=True, encoding="utf-8", cwd=work) as proc:
+    with contextlib.ExitStack() as stack:
+        flags = ["-qAtw"]
+        options = {"stdin": subprocess.PIPE}
+        if qa is not None:
+            # Reserve stdin for the controlling terminal even if the prompt cannot
+            # reopen /dev/tty. SQL travels only over a separate inherited descriptor.
+            check_tty(qa["stdin"])
+            reader, writer = os.pipe()
+            source = stack.enter_context(os.fdopen(reader, "rb"))
+            commands = stack.enter_context(os.fdopen(writer, "w", encoding="utf-8"))
+            flags = ["-qAt", "-W", "-f", f"/proc/self/fd/{reader}"]
+            options = dict(qa, pass_fds=(reader,))
+        proc = stack.enter_context(subprocess.Popen(
+            ["psql", "-X", *flags, "--set=ON_ERROR_STOP=1", "--dbname", database],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+            encoding="utf-8", cwd=work, **options))
+        if qa is None:
+            commands = proc.stdin
+        else:
+            source.close()
+            stack.callback(commands.close)  # EOF before waiting for psql, including on refusal
+
         def query(statement):
             marker = secrets.token_hex(16)
-            proc.stdin.write(statement + "\n\\echo " + marker + "\n")
-            proc.stdin.flush()
+            commands.write(statement + "\n\\echo " + marker + "\n")
+            commands.flush()
             last = ""
             for line in proc.stdout:
                 if line.rstrip("\n") == marker:
@@ -269,6 +291,9 @@ def transaction(database, work, begin):
 
         query(begin + "; SET LOCAL search_path = pg_catalog;")
         yield query
+        if qa is not None:
+            query("ROLLBACK;")
+            return
         try:
             query("COMMIT;")
         except (Refused, OSError) as error:
@@ -286,21 +311,53 @@ def capture_storage(directory, archive):
         subprocess.run(command, stdout=output, stderr=subprocess.DEVNULL, check=True)
 
 
-def backup(database, storage, work, secret):
+QA_EMPTY = """
+SELECT current_setting('transaction_read_only') = 'on'
+   AND current_setting('transaction_isolation') = 'repeatable read'
+   AND current_setting('server_version_num')::int / 10000 = 17
+   AND NOT pg_is_in_recovery()
+   AND EXISTS (SELECT FROM pg_stat_ssl WHERE pid = pg_backend_pid() AND ssl)
+   AND EXISTS (SELECT FROM pg_class WHERE oid = 'storage.objects'::regclass
+               AND relkind IN ('r','p') AND relpersistence = 'p')
+   AND has_table_privilege('storage.objects'::regclass, 'SELECT')
+   AND NOT row_security_active('storage.objects'::regclass)
+   AND (SELECT count(*) FROM storage.objects) = 0;
+"""
+
+
+def backup(database, storage, work, secret, *, qa=None):
     root = Path(os.environ.get("BACKUP_DIR", "./backups")).resolve()
-    require(not root.is_relative_to(storage.resolve()), "backup path overlaps storage")
+    if qa is None:
+        require(not root.is_relative_to(storage.resolve()), "backup path overlaps storage")
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     pair_id = secrets.token_hex(16)
     master = derive(secret, pair_id)
     dump = work / "source.dump"
-    with transaction(database, work, "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY") as query:
+    with transaction(database, work, "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY", qa=qa) as query:
         snapshot = query("SELECT pg_export_snapshot();")
+        if qa is not None:
+            require(re.fullmatch(r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{8}-[1-9][0-9]*", snapshot),
+                    "snapshot unavailable")
+            require(query(QA_EMPTY) == "t", "storage not proven empty")
         fields = {"format": FORMAT, "pair_id": pair_id, "taken_at": stamp, "cipher": CIPHER,
                   "security_sha256": query(SECURITY)}
-        subprocess.run(["pg_dump", "--no-password", "--format=custom", "--snapshot", snapshot,
-                        "--dbname", database, "--file", dump], check=True, stderr=subprocess.DEVNULL)
-        capture_storage(storage, work / "source.tar.gz")
+        prompt = "--no-password" if qa is None else "-W"
+        if qa is not None:
+            check_tty(qa["stdin"])
+            require(re.fullmatch("[0-9a-f]{64}", fields["security_sha256"]), "missing ACL proof")
+        subprocess.run(["pg_dump", prompt, "--format=custom", "--snapshot", snapshot,
+                        "--dbname", database, "--file", dump], check=True, stderr=subprocess.DEVNULL,
+                       **({} if qa is None else dict(qa, stdout=subprocess.DEVNULL)))
+        if qa is None:
+            capture_storage(storage, work / "source.tar.gz")
+        else:
+            # Only the independently attested empty inventory has a representation here.
+            # Never read local application files or discover Docker Compose services.
+            with tarfile.open(work / "source.tar.gz", "x:gz") as archive:
+                directory = tarfile.TarInfo(".")
+                directory.type, directory.mode = tarfile.DIRTYPE, 0o700
+                archive.addfile(directory)
     fields["tables"] = table_count(dump)
     key = content_key(master, fields)
     with tempfile.TemporaryDirectory(dir=root, prefix=".building-") as pending:
@@ -314,7 +371,10 @@ def backup(database, storage, work, secret):
         verify_pair(pair, secret, work, restore=False)
         published = root / (stamp + "-" + pair_id)
         pair.rename(published)
-    print(f"done: {published} ({fields['tables']} tables, authenticated pair)")
+    if qa is None:
+        print(f"done: {published} ({fields['tables']} tables, authenticated pair)")
+    else:
+        print("authenticated pair created; independent provenance still required")
 
 
 def check_destination(path):
@@ -344,8 +404,83 @@ def restore(src, target, storage, work, secret):
     print(f"restore complete: authenticated pair {fields['pair_id']}, verified owners, ACL and RLS")
 
 
+def check_tty(fd):
+    import termios
+    flags = termios.tcgetattr(fd)[3]
+    require(os.isatty(fd) and os.tcgetpgrp(fd) == os.getpgrp()
+            and flags & termios.ICANON and not flags & (termios.ECHO | termios.ECHONL),
+            "no private foreground terminal")
+
+
+@contextlib.contextmanager
+def private_terminal():
+    require(sys.platform == "linux" and all(os.isatty(i) for i in (0, 1, 2)),
+            "interactive Linux terminal required")
+    import termios
+    fd = os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY | os.O_CLOEXEC)
+    try:
+        require(all(os.tcgetpgrp(i) == os.getpgrp() for i in (0, 1, 2, fd)), "not foreground")
+        old = termios.tcgetattr(fd)
+        hidden = old.copy()
+        hidden[3] &= ~(termios.ECHO | termios.ECHONL)
+        try:
+            # Keep echo off around both frontends as well as Python's own read.
+            termios.tcsetattr(fd, termios.TCSAFLUSH, hidden)
+            check_tty(fd)
+            yield fd
+        finally:
+            termios.tcsetattr(fd, termios.TCSAFLUSH, old)
+    finally:
+        os.close(fd)
+
+
+def tty_line(fd, prompt):
+    # Canonical controlling TTY only. No getpass fallback to a stream or pipe.
+    check_tty(fd)
+    os.write(fd, prompt)
+    line = os.read(fd, 1024)
+    os.write(fd, b"\n")
+    require(line.endswith(b"\n") and len(line) > 1 and b"\0" not in line, "invalid input")
+    return line[:-1]
+
+
+def qa_backup():
+    require(not any(k.startswith("PG") or k in {"DATABASE_URL", "BACKUP_ENCRYPTION_KEY",
+                "STORAGE_LOCAL_DIR"} for k in os.environ), "inherited connection or secret")
+    ref, region = os.environ["QA_EU_PROJECT_REF"], os.environ["QA_EU_REGION"]
+    host, port = os.environ["QA_EU_HOST"], os.environ["QA_EU_PORT"]
+    database, role = os.environ["QA_EU_DB"], os.environ["QA_EU_READ_ROLE"]
+    ca = Path(os.environ["QA_EU_ROOT_CA"])
+    require(hashlib.sha256(f"{ref}|{region}".encode("ascii")).hexdigest() == QA_EU_BINDING
+            and host == f"db.{ref}.supabase.co" and re.fullmatch("[0-9]{1,5}", port)
+            and 0 < int(port) <= 65535 and ca.is_absolute() and ca.is_file()
+            and all(re.fullmatch("[A-Za-z0-9_]{1,63}", s) for s in (database, role)),
+            "unapproved EU connection")
+    scratch, root = (Path(os.environ[n]) for n in ("TMPDIR", "BACKUP_DIR"))
+    require(os.geteuid() != 0 and all(p.is_absolute() and p.resolve() == p and p.is_dir()
+                and p.stat().st_uid == os.geteuid() and stat.S_IMODE(p.stat().st_mode) == 0o700
+                for p in (scratch, root)) and not root.is_relative_to(scratch)
+            and not scratch.is_relative_to(root) and not any(root.iterdir()), "unsafe work paths")
+    env = {"PATH": "/usr/lib/postgresql/17/bin:/usr/bin:/bin", "LC_ALL": "C",
+           "PGHOST": host, "PGPORT": port, "PGUSER": role, "PGSSLROOTCERT": str(ca),
+           "PGSSLMODE": "verify-full", "PGGSSENCMODE": "disable", "PGPASSFILE": os.devnull,
+           "PGSSLCERTMODE": "disable", "PSQL_HISTORY": os.devnull,
+           "PGCONNECT_TIMEOUT": "8", "PGOPTIONS": "-c default_transaction_read_only=on -c lock_timeout=3000"}
+    with private_terminal() as fd, tempfile.TemporaryDirectory(dir=scratch, prefix="zooka-qa-") as d:
+        require(tty_line(fd, b"EU provenance, quiet window and empty object inventory verified? "
+                             b"Type CONFIRM: ") == b"CONFIRM", "evidence not confirmed")
+        key = tty_line(fd, b"Pair encryption key (then two PostgreSQL password prompts): ")
+        backup(database, None, Path(d), key, qa={"stdin": fd, "env": env})
+
+
 def main(args):
     os.umask(0o077)
+    if QA_MODE in os.environ:
+        try:
+            require(args == ["backup"] and os.environ[QA_MODE] == "1", "invalid QA mode")
+            return qa_backup()
+        except (Exception, KeyboardInterrupt):
+            raise Refused("QA interactive backup stopped; HOLD") from None
     secret = os.environ.pop("BACKUP_ENCRYPTION_KEY", "").encode()
     require(secret, "missing BACKUP_ENCRYPTION_KEY")
     database = os.environ.pop("DATABASE_URL", "")
