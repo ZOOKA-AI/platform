@@ -54,6 +54,13 @@ export async function findAccountIdentity(email: string) {
   >`SELECT id,email FROM zooka_auth_v1.identity_by_email(${email})`;
 }
 
+export async function findAccountIdentityByActor(id: string) {
+  const [row] = await sql()<AccountIdentity[]>`
+    SELECT id,email FROM zooka_auth_v1.identity_by_actor(${id}::uuid)
+  `;
+  return row ?? null;
+}
+
 export async function readLoginCredential(email: string) {
   const [row] = await sql()<(AccountIdentity & { password: string | null })[]>`
     SELECT id,email,password FROM zooka_auth_v1.credential_by_email(${email})

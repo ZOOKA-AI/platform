@@ -38,6 +38,7 @@ import {
   type AccountIdentity,
   accountAuthV1Enabled,
   findAccountIdentity,
+  findAccountIdentityByActor,
   insertAccountIdentity,
   issueAccountToken,
   resetAccountCredential,
@@ -2927,6 +2928,9 @@ export async function appendAgentMessage({
 
 /** Email of one account, used to match the owner testing allowlist. */
 export async function getUserEmailById(userId: string) {
+  if (accountAuthV1Enabled()) {
+    return (await findAccountIdentityByActor(userId))?.email ?? null;
+  }
   const [row] = await adminDb()
     .select({ email: user.email })
     .from(user)
