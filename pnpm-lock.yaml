@@ -27,6 +27,7 @@ overrides:
   esbuild@<0.25.0: 0.25.12
   '@opentelemetry/core@<2.8.0': 2.8.0
   glob@>=9.0.0 <15.0.14: 15.0.14
+  ws@>=8.0.0 <8.23.4: 8.23.4
   cross-spawn@<7.1.0: 7.1.2
   uuid@<11.1.1: 11.1.1
   exceljs>unzipper: 0.12.5
@@ -242,7 +243,7 @@ importers:
         version: 0.18.2
       langsmith:
         specifier: 0.12.0
-        version: 0.12.0(@opentelemetry/api@1.9.0)(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.9.0))(ws@8.23.0(bufferutil@4.3.0))
+        version: 0.12.0(@opentelemetry/api@1.9.0)(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.9.0))(ws@8.23.4(bufferutil@4.3.0))
       livekit-client:
         specifier: ^2.25.0
         version: 2.25.0(@types/dom-mediacapture-record@1.0.22)
@@ -4369,7 +4370,7 @@ packages:
       '@opentelemetry/exporter-trace-otlp-proto': '*'
       '@opentelemetry/sdk-trace-base': '*'
       openai: '*'
-      ws: '>=7'
+      ws: 8.23.4
     peerDependenciesMeta:
       '@opentelemetry/api':
         optional: true
@@ -5968,8 +5969,8 @@ packages:
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
 
-  ws@8.23.0:
-    resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -8475,7 +8476,7 @@ snapshots:
     dependencies:
       '@neondatabase/serverless': 0.9.5
       bufferutil: 4.3.0
-      ws: 8.23.0(bufferutil@4.3.0)
+      ws: 8.23.4(bufferutil@4.3.0)
     transitivePeerDependencies:
       - utf-8-validate
     optional: true
@@ -9563,13 +9564,13 @@ snapshots:
     dependencies:
       commander: 8.3.0
 
-  langsmith@0.12.0(@opentelemetry/api@1.9.0)(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.9.0))(ws@8.23.0(bufferutil@4.3.0)):
+  langsmith@0.12.0(@opentelemetry/api@1.9.0)(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.9.0))(ws@8.23.4(bufferutil@4.3.0)):
     dependencies:
       p-queue: 6.6.2
     optionalDependencies:
       '@opentelemetry/api': 1.9.0
       '@opentelemetry/sdk-trace-base': 2.12.0(@opentelemetry/api@1.9.0)
-      ws: 8.23.0(bufferutil@4.3.0)
+      ws: 8.23.4(bufferutil@4.3.0)
 
   lazystream@1.0.1:
     dependencies:
@@ -11512,7 +11513,7 @@ snapshots:
 
   wrappy@1.0.2: {}
 
-  ws@8.23.0(bufferutil@4.3.0):
+  ws@8.23.4(bufferutil@4.3.0):
     optionalDependencies:
       bufferutil: 4.3.0
     optional: true
