@@ -261,8 +261,48 @@ export async function seed(db) {
       values (${id},${principal.org},${principal.agent},'Synthetic hold','Requires approval','pending',true,${db.json(payload)})`;
     await db`insert into "AgentApproval" ("taskId","organizationId",reason,status,"createdAt")
       values (${id},${principal.org},${`QA hold ${tool}`},'pending',now()-make_interval(hours=>${age}))`;
-    holds.push({ id, org: principal.org, tool });
+    // Historical browser task deliberately has no verified actor. It must
+    // remain stored and unclaimed, but is not a visible workspace task.
+    holds.push({ id, org: principal.org, tool, legacyActorless: tool === "browser_task_run" });
   }
+  // Positive identity-bound browser control, separate from the three
+  // physically persisted holds. Roll back so scheduler counts are unchanged.
+  const owner = principals[1];
+  const personalTask = randomUUID();
+  const rollback = "rollback_personal_actor_fixture";
+  await rejects(db.begin(async (tx) => {
+    await tx`insert into "AgentTask" (id,"organizationId","ownerAgentId","actorUserId",title,instruction,status,"approvalRequired",payload)
+      values (${personalTask},${owner.org},${owner.agent},${owner.user},'Actor-bound browser probe',
+        'Synthetic personal visibility','pending',true,'{"tool":"browser_task_run"}')`;
+    await tx`insert into "AgentApproval" ("taskId","organizationId",reason,status)
+      values (${personalTask},${owner.org},'Synthetic actor-bound probe','pending')`;
+    await tx`set local role zooka_runtime`;
+    await tx`select set_config('app.organization_id',${owner.org},true)`;
+    for (const [viewer, expected] of [[owner.user, 1], [sharedUser, 0], [principals[0].user, 0]]) {
+      await tx`select set_config('app.user_id',${viewer},true)`;
+      const [result] = await tx`select current_user as role,
+        row_security_active('"AgentTask"') and row_security_active('"AgentApproval"') as forced_scope,
+        (select count(*)::int from "AgentTask" where id=${personalTask}) as task_count,
+        (select count(*)::int from "AgentApproval" where "taskId"=${personalTask}) as approval_count`;
+      deepStrictEqual({ ...result }, {
+        role: "zooka_runtime", forced_scope: true, task_count: expected, approval_count: expected,
+      }, "Actor-bound browser task and approval are visible only to their authorized actor");
+      if (expected === 0) {
+        const denied = await tx`update "AgentTask" set title=title where id=${personalTask} returning id`;
+        strictEqual(denied.length, 0, "Peer cannot update another actor's browser task");
+      }
+    }
+    throw new Error(rollback);
+  }), { message: rollback });
+  const [rolledBack] = await db`select
+    not exists (select from "AgentTask" where id=${personalTask}) and
+    not exists (select from "AgentApproval" where "taskId"=${personalTask}) as clean`;
+  strictEqual(rolledBack.clean, true);
+  console.log("PERSONAL_ACTOR_VISIBILITY_PASSED", JSON.stringify({
+    synthetic: true, owning_actor_task_and_approval: 1,
+    same_workspace_peer_task_and_approval: 0, foreign_workspace_task_and_approval: 0,
+    denied_peer_updates: 2, rolled_back: true,
+  }));
   return { principals, holds, sharedUser };
 }
 
@@ -338,8 +378,9 @@ export async function verifyIsolation(
         );
         const { rows: tasks } = await tx.query('select id from "AgentTask"');
         const ownHolds = holds
-          .filter((h) => h.org === own.org)
+          .filter((h) => h.org === own.org && !h.legacyActorless)
           .map((h) => h.id);
+        const hiddenHolds = holds.filter((h) => h.org === own.org && h.legacyActorless);
         deepStrictEqual(
           tasks.map((t) => t.id).sort(),
           [own.task, ...ownHolds].sort()
@@ -348,6 +389,18 @@ export async function verifyIsolation(
           'select "taskId" from "AgentApproval"'
         );
         deepStrictEqual(approvals.map((a) => a.taskId).sort(), ownHolds.sort());
+        let deniedLegacyUpdates = 0;
+        for (const hold of hiddenHolds) {
+          strictEqual(tasks.some((task) => task.id === hold.id), false,
+            "Actorless external task must remain invisible, even to an owning workspace user");
+          strictEqual(approvals.some((approval) => approval.taskId === hold.id), false,
+            "Actorless external approval must follow linked-task RLS");
+          const { rows: hiddenUpdate } = await tx.query(
+            'update "AgentTask" set title=title where id=$1 returning id', [hold.id]);
+          strictEqual(hiddenUpdate.length, 0,
+            "Actorless external task must not permit workspace update");
+          deniedLegacyUpdates += 1;
+        }
         const { rows: skills } = await tx.query(
           'select instructions from "WorkspaceSkill"'
         );
@@ -382,6 +435,8 @@ export async function verifyIsolation(
           task_id: own.task,
           cross_read_rows: tasks.filter((t) => t.id === other.task).length,
           cross_update_rows: changed.length,
+          legacy_actorless_task_approval_hidden: hiddenHolds.length,
+          legacy_actorless_update_denied: deniedLegacyUpdates,
         };
       }
     );
