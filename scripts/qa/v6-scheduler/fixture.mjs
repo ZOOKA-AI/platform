@@ -5,7 +5,7 @@ import {
   strictEqual,
 } from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
 import {
@@ -84,7 +84,9 @@ export async function prepare() {
     await tx`create policy primary_schedule_read on "AgentSchedule" for select to zooka_primary using (true)`;
     await tx`grant select (id,status,"startedAt",detail) on "SchedulerRun" to zooka_service`;
     await tx`create policy service_server_select on "SchedulerRun" for select to zooka_service using (true)`;
-    await tx`grant select ("organizationId","createdAt",status) on "AgentTask" to zooka_platform`;
+    // Reviewed EU baseline (platform-role.sql), plus the exact compatibility SQL below.
+    await tx`grant select (id,"organizationId","createdAt",payload,title,instruction,"ownerAgentId",status)
+      on "AgentTask" to zooka_platform`;
     await tx`grant select (id,"taskId","organizationId",tool,status,"leaseExpiresAt") on "AgentExecution" to zooka_platform`;
     await tx`create policy scheduler_queue_read on "AgentTask" for select to zooka_platform using (true)`;
     await tx`create policy scheduler_queue_read on "AgentExecution" for select to zooka_platform using (true)`;
@@ -114,15 +116,91 @@ export async function prepare() {
     match(personal.qual, /AgentTask/);
     match(personal.qual, /organizationId/);
 
-    // In the QA fixture the task visibility restriction applies to the
-    // exact three application identities; the PUBLIC boundary still denies
-    // access to every identity outside that set plus the verified service.
-    await tx`alter policy personal_task_visibility on public."AgentApproval"
-      to zooka_app,zooka_runtime,zooka_primary`;
-    await tx`create policy preview_personal_role_boundary on public."AgentApproval"
-      as restrictive for all to public
-      using (current_user::text = any ('{zooka_app,zooka_runtime,zooka_primary,zooka_service}'::text[]))
-      with check (current_user::text = any ('{zooka_app,zooka_runtime,zooka_primary,zooka_service}'::text[]))`;
+    // Replay the independently reviewed EU compatibility catalog, not a
+    // synthetic bypass. The source is pinned to the exact reviewed Git blob.
+    const compatibility = readFileSync(
+      "docs/release/eu-personal-preview-20261208/compatibility.sql", "utf8"
+    ).replaceAll("\r\n", "\n");
+    strictEqual(createHash("sha1")
+      .update("blob " + Buffer.byteLength(compatibility) + "\0")
+      .update(compatibility).digest("hex"),
+      "2ea43975c9df279ab531a68f619c4ee5edee01a7",
+      "EU compatibility source must match the independently reviewed blob");
+    const targetRoles = {
+      "AgentTask.AgentTask_personal_actor": ["zooka_app","zooka_primary","zooka_runtime"],
+      "AgentSchedule.AgentSchedule_personal_actor": ["zooka_primary","zooka_runtime"],
+      "AgentExecution.personal_task_visibility": ["zooka_primary","zooka_runtime"],
+      "AgentApproval.personal_task_visibility": ["zooka_app","zooka_primary","zooka_runtime"],
+      "AgentDecision.personal_task_visibility": ["zooka_app","zooka_primary","zooka_runtime"],
+      "BrowserSession.BrowserSession_personal_owner": ["zooka_primary","zooka_runtime"],
+      "BrowserEvent.BrowserEvent_personal_owner": ["zooka_primary","zooka_runtime"],
+      "BrowserEvidence.BrowserEvidence_personal_owner": ["zooka_primary","zooka_runtime"],
+    };
+    const key = (p) => p.tablename + "." + p.policyname;
+    const policies = () => tx`
+      select tablename,policyname,permissive,cmd,qual,with_check,
+        to_jsonb(ARRAY(select unnest(roles)::text order by 1)) as roles
+      from pg_policies where schemaname='public'
+        and tablename in ('AgentTask','AgentSchedule','AgentExecution','AgentApproval',
+          'AgentDecision','BrowserSession','BrowserEvent','BrowserEvidence','personal_integration_connection')
+      order by tablename,policyname
+    `;
+    const baseline = await policies();
+    for (const [name] of Object.entries(targetRoles)) {
+      const p = baseline.find((p) => key(p) === name);
+      strictEqual(p?.permissive, "RESTRICTIVE", name);
+      strictEqual(p?.cmd, "ALL", name);
+      deepStrictEqual(p?.roles, ["public"], name);
+      strictEqual(typeof p?.qual, "string", name);
+      strictEqual(typeof p?.with_check, "string", name);
+    }
+    strictEqual(baseline.some((p) => p.policyname.startsWith("preview_")), false,
+      "Fresh disposable catalog cannot contain unreviewed preview policies");
+    await tx.unsafe(compatibility).simple();
+    const compatible = await policies();
+    const existingKeys = new Set(baseline.map(key));
+    deepStrictEqual(compatible.filter((p) => existingKeys.has(key(p))),
+      baseline.map((p) => targetRoles[key(p)] ? { ...p, roles: targetRoles[key(p)] } : p),
+      "Compatibility must retain every existing predicate and only target reviewed roles");
+    strictEqual(compatible.filter((p) => !existingKeys.has(key(p))).length, 12,
+      "Exact compatibility must add nine PUBLIC boundaries, two primary contexts and one queue policy");
+    const expectedSelect = {
+      AgentTask: ["id","organizationId","createdAt","payload","title","instruction","ownerAgentId","status","actorUserId"],
+      AgentSchedule: ["id","organizationId","actorUserId","enabled","nextRunAt","tool"],
+      AgentExecution: ["id","taskId","organizationId","tool","status","leaseExpiresAt"],
+      SchedulerRun: ["id"],
+    };
+    for (const [table, columns] of Object.entries(expectedSelect)) {
+      const [acl] = await tx`
+        select to_jsonb(ARRAY(select a.attname::text from pg_attribute a
+          where a.attrelid=to_regclass(format('public.%I',${table}::text))
+          and a.attnum>0 and not a.attisdropped
+          and has_column_privilege('zooka_platform',a.attrelid,a.attnum,'SELECT')
+          order by a.attname::text)) as selected,
+          not has_table_privilege('zooka_platform',format('public.%I',${table}::text),'SELECT') as no_table_select,
+          not has_any_column_privilege('zooka_platform',format('public.%I',${table}::text),'SELECT WITH GRANT OPTION') as no_grant_option
+      `;
+      deepStrictEqual(acl.selected, columns.slice().sort(), table);
+      strictEqual(acl.no_table_select, true, table);
+      strictEqual(acl.no_grant_option, true, table);
+    }
+    const [platformIsolation] = await tx`
+      select not has_any_column_privilege('zooka_platform','public."OrganizationMember"','SELECT,INSERT,UPDATE,REFERENCES')
+        and not has_function_privilege('zooka_platform','public.app_is_org_member(text)','EXECUTE')
+        and not has_any_column_privilege('zooka_platform','public."AgentIdentity"','SELECT,INSERT,UPDATE,REFERENCES')
+        and not has_any_column_privilege('zooka_platform','public."AgentApproval"','SELECT,INSERT,UPDATE,REFERENCES')
+        and not has_any_column_privilege('zooka_platform','public."AgentDecision"','SELECT,INSERT,UPDATE,REFERENCES')
+        and not has_column_privilege('zooka_platform','public."AgentExecution"','resultSummary','SELECT')
+        and not exists (select from pg_auth_members where member='zooka_platform'::regrole)
+        and not exists (select from pg_roles where rolname='zooka_platform' and rolbypassrls)
+        and not has_any_column_privilege('zooka_platform','public."AgentTask"','INSERT,UPDATE,REFERENCES')
+        and not has_any_column_privilege('zooka_platform','public."AgentSchedule"','INSERT,UPDATE,REFERENCES')
+        and not has_table_privilege('zooka_platform','public."AgentTask"','DELETE,TRUNCATE,TRIGGER,MAINTAIN')
+        and not has_table_privilege('zooka_platform','public."AgentSchedule"','DELETE,TRUNCATE,TRIGGER,MAINTAIN')
+        as restricted
+    `;
+    strictEqual(platformIsolation.restricted, true,
+      "Platform metadata role must not read membership, identity, approvals, results or mutate tasks/schedules");
     await tx`create policy existing_service on public."AgentApproval"
       for select to zooka_service using (true)`;
     await tx`grant select (id,"taskId","organizationId",status,"createdAt")
@@ -252,7 +330,7 @@ export async function seed(db) {
   for (const [principal, tool, age] of [
     [principals[0], "load_skill", 25],
     [principals[0], "studio_ai_generate", 0],
-    [principals[1], "studio_ai_generate", 0],
+    [principals[1], "browser_task_run", 0],
   ]) {
     const id = randomUUID();
     const payload =
@@ -261,8 +339,58 @@ export async function seed(db) {
       values (${id},${principal.org},${principal.agent},'Synthetic hold','Requires approval','pending',true,${db.json(payload)})`;
     await db`insert into "AgentApproval" ("taskId","organizationId",reason,status,"createdAt")
       values (${id},${principal.org},${`QA hold ${tool}`},'pending',now()-make_interval(hours=>${age}))`;
-    holds.push({ id, org: principal.org, tool });
+    // Historical browser task deliberately has no verified actor. It must
+    // remain stored and unclaimed, but is not a visible workspace task.
+    holds.push({ id, org: principal.org, tool, legacyActorless: tool === "browser_task_run" });
   }
+  // Positive identity-bound browser control, separate from the three
+  // physically persisted holds. Roll back so scheduler counts are unchanged.
+  const owner = principals[1];
+  const personalTask = randomUUID();
+  const rollback = "rollback_personal_actor_fixture";
+  await rejects(db.begin(async (tx) => {
+    await tx`insert into "AgentTask" (id,"organizationId","ownerAgentId","actorUserId",title,instruction,status,"approvalRequired",payload)
+      values (${personalTask},${owner.org},${owner.agent},${owner.user},'Actor-bound browser probe',
+        'Synthetic personal visibility','pending',true,'{"tool":"browser_task_run"}')`;
+    await tx`insert into "AgentApproval" ("taskId","organizationId",reason,status)
+      values (${personalTask},${owner.org},'Synthetic actor-bound probe','pending')`;
+    await tx`set local role zooka_platform`;
+    const [metadata] = await tx`select id,"organizationId","actorUserId",
+      row_security_active('"AgentTask"') as rls FROM "AgentTask" where id=${personalTask}`;
+    deepStrictEqual({ ...metadata }, { id: personalTask, organizationId: owner.org,
+      actorUserId: owner.user, rls: true }, "Platform must discover identity metadata without a tenant membership grant");
+    await tx`set local role zooka_runtime`;
+    await tx`select set_config('app.organization_id',${owner.org},true)`;
+    for (const [viewer, expected] of [[owner.user, 1], [sharedUser, 0], [principals[0].user, 0]]) {
+      await tx`select set_config('app.user_id',${viewer},true)`;
+      await tx`select set_config('request.jwt.claims',${JSON.stringify({ sub: viewer, role: "authenticated" })},true)`;
+      await tx`select set_config('request.jwt.claim.sub',${viewer},true)`;
+      const [result] = await tx`select current_user as role,
+        app_tenant_subject() as subject,
+        app_is_org_member(current_setting('app.organization_id')) as member,
+        row_security_active('"AgentTask"') and row_security_active('"AgentApproval"') as forced_scope,
+        (select count(*)::int from "AgentTask" where id=${personalTask}) as task_count,
+        (select count(*)::int from "AgentApproval" where "taskId"=${personalTask}) as approval_count`;
+      deepStrictEqual({ ...result }, {
+        role: "zooka_runtime", subject: viewer, member: viewer !== principals[0].user,
+        forced_scope: true, task_count: expected, approval_count: expected,
+      }, "Actor-bound browser task and approval are visible only to their authorized actor");
+      if (expected === 0) {
+        const denied = await tx`update "AgentTask" set title=title where id=${personalTask} returning id`;
+        strictEqual(denied.length, 0, "Peer cannot update another actor's browser task");
+      }
+    }
+    throw new Error(rollback);
+  }), { message: rollback });
+  const [rolledBack] = await db`select
+    not exists (select from "AgentTask" where id=${personalTask}) and
+    not exists (select from "AgentApproval" where "taskId"=${personalTask}) as clean`;
+  strictEqual(rolledBack.clean, true);
+  console.log("PERSONAL_ACTOR_VISIBILITY_PASSED", JSON.stringify({
+    synthetic: true, owning_actor_task_and_approval: 1,
+    same_workspace_peer_task_and_approval: 0, foreign_workspace_task_and_approval: 0,
+    denied_peer_updates: 2, rolled_back: true,
+  }));
   return { principals, holds, sharedUser };
 }
 
@@ -338,8 +466,9 @@ export async function verifyIsolation(
         );
         const { rows: tasks } = await tx.query('select id from "AgentTask"');
         const ownHolds = holds
-          .filter((h) => h.org === own.org)
+          .filter((h) => h.org === own.org && !h.legacyActorless)
           .map((h) => h.id);
+        const hiddenHolds = holds.filter((h) => h.org === own.org && h.legacyActorless);
         deepStrictEqual(
           tasks.map((t) => t.id).sort(),
           [own.task, ...ownHolds].sort()
@@ -348,6 +477,18 @@ export async function verifyIsolation(
           'select "taskId" from "AgentApproval"'
         );
         deepStrictEqual(approvals.map((a) => a.taskId).sort(), ownHolds.sort());
+        let deniedLegacyUpdates = 0;
+        for (const hold of hiddenHolds) {
+          strictEqual(tasks.some((task) => task.id === hold.id), false,
+            "Actorless external task must remain invisible, even to an owning workspace user");
+          strictEqual(approvals.some((approval) => approval.taskId === hold.id), false,
+            "Actorless external approval must follow linked-task RLS");
+          const { rows: hiddenUpdate } = await tx.query(
+            'update "AgentTask" set title=title where id=$1 returning id', [hold.id]);
+          strictEqual(hiddenUpdate.length, 0,
+            "Actorless external task must not permit workspace update");
+          deniedLegacyUpdates += 1;
+        }
         const { rows: skills } = await tx.query(
           'select instructions from "WorkspaceSkill"'
         );
@@ -382,6 +523,8 @@ export async function verifyIsolation(
           task_id: own.task,
           cross_read_rows: tasks.filter((t) => t.id === other.task).length,
           cross_update_rows: changed.length,
+          legacy_actorless_task_approval_hidden: hiddenHolds.length,
+          legacy_actorless_update_denied: deniedLegacyUpdates,
         };
       }
     );

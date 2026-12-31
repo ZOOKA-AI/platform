@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { withCommanderScope } from "@/lib/agents/commander-scope";
+import {
+  taskRecordViewerPredicate,
+  taskViewerPredicate,
+} from "@/lib/agents/task-visibility";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { db } from "@/lib/db/queries";
 import { listPersonalIntegrationConnections } from "@/lib/integrations/personal-store";
@@ -20,11 +24,12 @@ function iso(value: Date | string) {
   return new Date(value).toISOString();
 }
 
-async function tasks(org: string): Promise<InboxItem[]> {
+async function tasks(org: string, userId: string): Promise<InboxItem[]> {
   const rows = (await db.execute(sql`
   SELECT id, title, status, COALESCE("reportedAt","createdAt") AS stamp
   FROM "AgentTask"
   WHERE "organizationId"=${org} AND status IN ('completed','failed')
+    AND ${taskViewerPredicate(userId)}
   ORDER BY stamp DESC, id DESC LIMIT 40
  `)) as unknown as {
     id: string;
@@ -40,11 +45,13 @@ async function tasks(org: string): Promise<InboxItem[]> {
     date: iso(row.stamp),
   }));
 }
-async function approvals(org: string): Promise<InboxItem[]> {
+async function approvals(org: string, userId: string): Promise<InboxItem[]> {
   const rows = (await db.execute(sql`
   SELECT a.id,a."createdAt" AS stamp,t.title
   FROM "AgentApproval" a LEFT JOIN "AgentTask" t ON t.id=a."taskId" AND t."organizationId"=a."organizationId"
   WHERE a."organizationId"=${org} AND a.status='pending'
+   AND (a."taskId" IS NULL OR t.id IS NOT NULL)
+   AND ${taskRecordViewerPredicate(sql`a."taskId"`, userId)}
    AND (a."taskId" IS NULL OR NOT EXISTS (
     SELECT 1 FROM "AgentApproval" newer
     WHERE newer."organizationId"=a."organizationId" AND newer."taskId"=a."taskId"
@@ -97,8 +104,8 @@ export async function GET() {
   } = context;
   // Separate read transactions keep a missing integration table from rolling back task and approval reads.
   const results = await Promise.allSettled([
-    withCommanderScope(org, () => tasks(org), userId),
-    withCommanderScope(org, () => approvals(org), userId),
+    withCommanderScope(org, () => tasks(org, userId), userId),
+    withCommanderScope(org, () => approvals(org, userId), userId),
     withCommanderScope(org, () => integrations(org, userId), userId),
   ]);
   const unavailable: Category[] = [];

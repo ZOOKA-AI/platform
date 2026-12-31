@@ -46,9 +46,6 @@ test("chat tools and both layouts control only their bound Chromium tab", async 
     await pg.exec(await readFile(join("lib/db/migrations", file), "utf8"));
   }
   await pg.exec(
-    'ALTER TABLE "AgentTask" ADD COLUMN IF NOT EXISTS "actorUserId" uuid'
-  );
-  await pg.exec(
     'CREATE TABLE "Chat"(id uuid primary key, "userId" uuid, "organizationId" uuid,visibility text, "deletedAt" timestamp)'
   );
   await pg.exec(`
@@ -60,6 +57,9 @@ test("chat tools and both layouts control only their bound Chromium tab", async 
       PRIMARY KEY ("organizationId", "userId")
     );
   `);
+  // Mirror the actor column read by browserOwnerPredicate (migration 0083).
+  // This fixture does not replay all personal connector policies.
+  await pg.exec('ALTER TABLE "AgentTask" ADD COLUMN IF NOT EXISTS "actorUserId" uuid');
   localDb = drizzle(pg);
   const temp = await mkdtemp(join(tmpdir(), "v6-chat-"));
   onTestFinished(() => rm(temp, { recursive: true, force: true }));
@@ -154,12 +154,22 @@ test("chat tools and both layouts control only their bound Chromium tab", async 
     'INSERT INTO "OrganizationMember" ("organizationId", "userId", role) VALUES ($1, $2, $3)',
     [organizationId, userId, "owner"]
   );
+  // Exercise the actual owner predicate directly so a stale fixture schema
+  // cannot be hidden by browser tool error normalization.
+  const { listSessions } = await import("@/lib/browser/sessions");
+  expect(await listSessions(organizationId, userId)).toEqual([]);
   const task = tools();
   const unknown = await tools(randomUUID()).browserNavigate.execute({ url });
   expect(unknown.ok).toBe(false);
   expect(runtime.activeSessions()).toBe(0);
   const first = await task.browserNavigate.execute({ url });
-  expect(first).toMatchObject({ ok: true, status: 200 });
+  const diagnostic = first.ok
+    ? undefined
+    : JSON.stringify({
+        result: first,
+        sessions: (await pg.query('SELECT status, "lastError" FROM "BrowserSession"')).rows,
+      });
+  expect(first, diagnostic).toMatchObject({ ok: true, status: 200 });
   const id = first.sessionId;
   const second = await tools(other).browserNavigate.execute({ url });
   expect(second.ok).toBe(true);

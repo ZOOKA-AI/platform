@@ -44,6 +44,9 @@ test("agent browser uses local Chromium and keeps form data and evidence workspa
       PRIMARY KEY ("organizationId", "userId")
     );
   `);
+  // Mirror the actor column read by browserOwnerPredicate (migration 0083).
+  // This fixture does not replay all personal connector policies.
+  await pg.exec('ALTER TABLE "AgentTask" ADD COLUMN IF NOT EXISTS "actorUserId" uuid');
   localDb = drizzle(pg);
 
   const site = await startTestSite(0);
@@ -65,7 +68,7 @@ test("agent browser uses local Chromium and keeps form data and evidence workspa
   vi.stubEnv("BROWSER_LOOPBACK_ACKNOWLEDGED", "0");
   const { browserRuntime } = await import("@/lib/browser/runtime");
   const { createBrowserTools } = await import("@/lib/ai/tools/browser");
-  const { listEvidence, listEvents } = await import("@/lib/browser/sessions");
+  const { listEvidence, listEvents, listSessions } = await import("@/lib/browser/sessions");
   const runtime = browserRuntime();
   onTestFinished(() => runtime.closeAll());
 
@@ -79,6 +82,8 @@ test("agent browser uses local Chromium and keeps form data and evidence workspa
       [workspace, userId, "owner"]
     );
   }
+  // Surface any missing owner-predicate schema before testing URL refusal.
+  expect(await listSessions(organizationId, userId)).toEqual([]);
   const tools = createBrowserTools({ organizationId, userId });
   const denied = await tools.browserNavigate.execute({ url });
   expect(denied).toMatchObject({
