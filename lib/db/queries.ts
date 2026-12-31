@@ -2693,7 +2693,10 @@ export async function consumePasswordResetToken(
   newPassword: string
 ): Promise<boolean> {
   if (accountAuthV1Enabled()) {
-    return resetAccountCredential(tokenHash, generateHashedPassword(newPassword));
+    return resetAccountCredential(
+      tokenHash,
+      generateHashedPassword(newPassword)
+    );
   }
   // The reset link authenticates this operation before a session exists. Keep
   // the claim, password write and sibling-token revocation on that same handle.

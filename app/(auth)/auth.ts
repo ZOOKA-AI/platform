@@ -8,6 +8,9 @@ import { googleLoginChecks } from "@/lib/auth/google-transaction";
 import { authorizePasswordAccount } from "@/lib/auth/password-login";
 import { emailForPhone, readLoginTicket } from "@/lib/auth/phone-otp";
 import { phoneLoginEnabled } from "@/lib/auth/sms";
+
+// The sign-in transports initialize before the account provider adapter.
+
 import { resolveTrustedProviderAccount } from "@/lib/auth/provider-account";
 import {
   adminDb,

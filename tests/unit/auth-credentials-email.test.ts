@@ -204,7 +204,10 @@ describe("credentials email normalization", () => {
     async (condition) => {
       const email = condition === "unknown account" ? UNKNOWN_EMAIL : EMAIL;
       if (condition === "account without password") {
-        mocks.readLoginCredential.mockResolvedValue({ ...user, password: null });
+        mocks.readLoginCredential.mockResolvedValue({
+          ...user,
+          password: null,
+        });
       }
 
       expect(await attempt(email)).toBeNull();
@@ -241,7 +244,9 @@ describe("credentials email normalization", () => {
     const failure = new Error("synthetic lookup unavailable");
     mocks.readLoginCredential.mockRejectedValueOnce(failure);
 
-    await expect(attempt(EMAIL)).rejects.toBeInstanceOf(DatabaseUnavailableError);
+    await expect(attempt(EMAIL)).rejects.toBeInstanceOf(
+      DatabaseUnavailableError
+    );
     expect(compare).not.toHaveBeenCalled();
   });
 

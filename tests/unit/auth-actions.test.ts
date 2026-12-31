@@ -106,7 +106,10 @@ test("oversized account emails fail validation before database access", async ()
 
 test("registration gives the same answer whether or not the address is taken", async () => {
   mocks.getUser.mockResolvedValueOnce([]);
-  mocks.createUser.mockResolvedValueOnce({ id: "u2", email: "user@example.test" });
+  mocks.createUser.mockResolvedValueOnce({
+    id: "u2",
+    email: "user@example.test",
+  });
   const fresh = await register({ status: "idle" }, form());
 
   mocks.createUser.mockReset();
@@ -128,7 +131,10 @@ test("a cookie store that cannot be read never fails a sign-up", async () => {
     throw new Error("cookies() was called outside a request scope");
   });
   mocks.getUser.mockResolvedValueOnce([]);
-  mocks.createUser.mockResolvedValueOnce({ id: "u9", email: "user@example.test" });
+  mocks.createUser.mockResolvedValueOnce({
+    id: "u9",
+    email: "user@example.test",
+  });
 
   expect(await register({ status: "idle" }, form())).toEqual({
     status: "check_email",

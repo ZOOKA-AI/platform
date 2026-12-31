@@ -6,8 +6,8 @@ import {
   DatabaseBindingError,
   type DatabaseChannel,
   primaryDatabaseUrl,
-  sameDatabaseTarget,
   SUPABASE_DATABASE_PROJECTS,
+  sameDatabaseTarget,
 } from "@/lib/db/connection-policy";
 import {
   PlatformUnavailable,
@@ -44,7 +44,11 @@ describe("deployed Supabase identities", () => {
       false
     );
     expect(() =>
-      assertDatabaseBinding(pooled(preview, "zooka_service"), "account_auth", env)
+      assertDatabaseBinding(
+        pooled(preview, "zooka_service"),
+        "account_auth",
+        env
+      )
     ).toThrow(/wrong_role/);
     expect(() =>
       assertDatabaseBinding(
