@@ -48,6 +48,15 @@ test("chat tools and both layouts control only their bound Chromium tab", async 
   await pg.exec(
     'CREATE TABLE "Chat"(id uuid primary key, "userId" uuid, "organizationId" uuid,visibility text, "deletedAt" timestamp)'
   );
+  await pg.exec(`
+    CREATE TABLE "Organization" (id uuid PRIMARY KEY);
+    CREATE TABLE "OrganizationMember" (
+      "organizationId" uuid NOT NULL REFERENCES "Organization"(id),
+      "userId" uuid NOT NULL,
+      role text NOT NULL DEFAULT 'member',
+      PRIMARY KEY ("organizationId", "userId")
+    );
+  `);
   localDb = drizzle(pg);
   const temp = await mkdtemp(join(tmpdir(), "v6-chat-"));
   onTestFinished(() => rm(temp, { recursive: true, force: true }));
@@ -131,6 +140,17 @@ test("chat tools and both layouts control only their bound Chromium tab", async 
       userId,
       chat: { chatId: id, turnId, newTurn },
     });
+  // A private Chat row alone does not authorize opening a browser session.
+  const nonMember = await tools().browserNavigate.execute({ url });
+  expect(nonMember.ok).toBe(false);
+  expect(runtime.activeSessions()).toBe(0);
+  await pg.query('INSERT INTO "Organization" (id) VALUES ($1)', [
+    organizationId,
+  ]);
+  await pg.query(
+    'INSERT INTO "OrganizationMember" ("organizationId", "userId", role) VALUES ($1, $2, $3)',
+    [organizationId, userId, "owner"]
+  );
   const task = tools();
   const unknown = await tools(randomUUID()).browserNavigate.execute({ url });
   expect(unknown.ok).toBe(false);
@@ -200,7 +220,7 @@ test("chat tools and both layouts control only their bound Chromium tab", async 
     const bytes = Buffer.from(await response.arrayBuffer());
     if (handler === GET && response.ok) {
       expect(response.headers.get("x-browser-generation")).toBe(
-        await sessionTarget(organizationId, id)
+        await sessionTarget(organizationId, id, userId)
       );
       frames.push([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]);
     }
@@ -314,7 +334,7 @@ test("chat tools and both layouts control only their bound Chromium tab", async 
       second.sessionId,
       organizationId,
       process.env.BROWSER_CDP_URL,
-      () => sessionTarget(organizationId, second.sessionId)
+      () => sessionTarget(organizationId, second.sessionId, userId)
     )
   ).toMatchObject({ ok: true });
   const sample = evidenceRuntime.sessions.get(second.sessionId).page;
@@ -441,13 +461,13 @@ test("chat tools and both layouts control only their bound Chromium tab", async 
   capture.mockRestore();
   const alternate = new runtime.constructor();
   onTestFinished(() => alternate.closeAll());
-  const lookup = () => sessionTarget(organizationId, id);
+  const lookup = () => sessionTarget(organizationId, id, userId);
   expect(
     await alternate.reattach(
       id,
       organizationId,
       process.env.BROWSER_CDP_URL,
-      () => sessionTarget(organizationId, second.sessionId)
+      () => sessionTarget(organizationId, second.sessionId, userId)
     )
   ).toMatchObject({ ok: false, code: "unverified_browser_target" });
   expect(

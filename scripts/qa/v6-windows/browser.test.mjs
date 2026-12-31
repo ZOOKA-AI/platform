@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -34,6 +35,15 @@ test("agent browser uses local Chromium and keeps form data and evidence workspa
   ]) {
     await pg.exec(await readFile(join("lib/db/migrations", file), "utf8"));
   }
+  await pg.exec(`
+    CREATE TABLE "Organization" (id uuid PRIMARY KEY);
+    CREATE TABLE "OrganizationMember" (
+      "organizationId" uuid NOT NULL REFERENCES "Organization"(id),
+      "userId" uuid NOT NULL,
+      role text NOT NULL DEFAULT 'member',
+      PRIMARY KEY ("organizationId", "userId")
+    );
+  `);
   localDb = drizzle(pg);
 
   const site = await startTestSite(0);
@@ -59,8 +69,16 @@ test("agent browser uses local Chromium and keeps form data and evidence workspa
   const runtime = browserRuntime();
   onTestFinished(() => runtime.closeAll());
 
-  const organizationId = "qa-a";
-  const userId = "qa-user";
+  const organizationId = randomUUID();
+  const otherOrganizationId = randomUUID();
+  const userId = randomUUID();
+  for (const workspace of [organizationId, otherOrganizationId]) {
+    await pg.query('INSERT INTO "Organization" (id) VALUES ($1)', [workspace]);
+    await pg.query(
+      'INSERT INTO "OrganizationMember" ("organizationId", "userId", role) VALUES ($1, $2, $3)',
+      [workspace, userId, "owner"]
+    );
+  }
   const tools = createBrowserTools({ organizationId, userId });
   const denied = await tools.browserNavigate.execute({ url });
   expect(denied).toMatchObject({
@@ -96,7 +114,10 @@ test("agent browser uses local Chromium and keeps form data and evidence workspa
     text: `submitted:${text}`,
   });
 
-  const other = createBrowserTools({ organizationId: "qa-b", userId });
+  const other = createBrowserTools({
+    organizationId: otherOrganizationId,
+    userId,
+  });
   const second = await other.browserNavigate.execute({ url });
   expect(second).toMatchObject({ ok: true, status: 200, url });
   expect(second.sessionId).not.toBe(sessionId);
@@ -107,7 +128,7 @@ test("agent browser uses local Chromium and keeps form data and evidence workspa
     sessionId,
     text: `submitted:${text}`,
   });
-  expect(await runtime.read(sessionId, "qa-b")).toMatchObject({
+  expect(await runtime.read(sessionId, otherOrganizationId)).toMatchObject({
     ok: false,
     code: "session_owned_by_another_workspace",
   });
@@ -116,7 +137,7 @@ test("agent browser uses local Chromium and keeps form data and evidence workspa
     label: "QA: نموذج/Windows",
   });
   expect(shot).toMatchObject({ ok: true, sessionId });
-  const [row] = await listEvidence(organizationId, sessionId);
+  const [row] = await listEvidence(organizationId, sessionId, userId);
   expect(shot.evidenceUrl).toBe(
     `/api/workspace/browser/sessions/${sessionId}/evidence/${row.id}`
   );
@@ -127,8 +148,14 @@ test("agent browser uses local Chromium and keeps form data and evidence workspa
   expect(bytes.length).toBeGreaterThan(1000);
   expect(bytes.length).toBe(shot.bytes);
   expect(bytes.length).toBe(row.bytes);
-  expect(await listEvidence("qa-b", sessionId)).toEqual([]);
-  const events = await listEvents(organizationId, sessionId);
+  expect(
+    await listEvidence(otherOrganizationId, sessionId, userId)
+  ).toEqual([]);
+  expect(
+    await listEvidence(organizationId, sessionId, randomUUID())
+  ).toEqual([]);
+  expect(await listEvents(organizationId, sessionId, randomUUID())).toEqual([]);
+  const events = await listEvents(organizationId, sessionId, userId);
   expect(events.find((event) => event.kind === "type")?.detail).toEqual({
     selector: "#name",
     chars: text.length,

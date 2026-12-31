@@ -36,7 +36,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           fixture="$(mktemp -d "${RUNNER_TEMP}/zooka-qr.XXXXXX")"
-          for f in next.config.ts components/qr/workspace-qr-center.tsx components/qr/qr-link.tsx lib/qr/capture.ts lib/qr/workspace-links.ts components/workspace-view-home-panel.tsx components/workspace-view-mode-selector.tsx lib/navigation.ts lib/navigation/workspace-modes.ts lib/navigation/workspace-view-preference.ts lib/i18n.ts; do
+          for f in next.config.ts lib/orphans/bridge-binding.ts components/qr/workspace-qr-center.tsx components/qr/qr-link.tsx lib/qr/capture.ts lib/qr/workspace-links.ts components/workspace-view-home-panel.tsx components/workspace-view-mode-selector.tsx lib/navigation.ts lib/navigation/workspace-modes.ts lib/navigation/workspace-view-preference.ts lib/i18n.ts; do
             mkdir -p "$fixture/$(dirname "$f")"
             cp "$f" "$fixture/$f"
           done
@@ -182,9 +182,23 @@ jobs:
           node node_modules/next/dist/bin/next dev --webpack -H 127.0.0.1 -p 3219 > server.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
+          ready=false
           for _ in $(seq 1 40); do
-            if curl -fsS --max-time 3 'http://127.0.0.1:3219/workspace/home' >/dev/null 2>&1; then break; fi
+            if ! kill -0 "$pid" 2>/dev/null; then
+              echo "::error::QR fixture server exited before readiness"
+              tail -80 server.log
+              exit 1
+            fi
+            if curl -fsS --max-time 3 'http://127.0.0.1:3219/workspace/home' >/dev/null 2>&1; then
+              ready=true
+              break
+            fi
             sleep 1
           done
-          curl -fsS --max-time 5 'http://127.0.0.1:3219/workspace/home' >/dev/null
-          if ! node verify.cjs; then tail -25 server.log; exit 1; fi
+          if [ "$ready" != true ]; then
+            echo "::error::QR fixture server did not return HTTP success before readiness deadline"
+            curl -fsS --max-time 5 'http://127.0.0.1:3219/workspace/home' >/dev/null || true
+            tail -80 server.log
+            exit 1
+          fi
+          if ! node verify.cjs; then tail -80 server.log; exit 1; fi
