@@ -216,6 +216,21 @@ export async function prepare() {
   };
 }
 
+const ACTORLESS_TOOLS = new Set([
+  "workspace_readiness_inspect",
+  "load_skill",
+  "project_document_create",
+  "daily_evolution_cycle",
+  "studio_asset_list",
+  "studio_image_edit",
+  "studio_background_remove",
+  "studio_video_render",
+  "studio_promo_video",
+  "studio_ai_generate",
+  "studio_narration",
+  "studio_audio_edit",
+]);
+
 export async function seed(db) {
   const [initial] = await db`
     select (select count(*)::int from "AgentTask") as tasks,
@@ -337,8 +352,10 @@ export async function verifyIsolation(
           expected.sort(byMembership)
         );
         const { rows: tasks } = await tx.query('select id from "AgentTask"');
+        // Actorless tasks are visible only for the internal tools allowed by
+        // 0083; browser_task_run holds fail closed for every tenant caller.
         const ownHolds = holds
-          .filter((h) => h.org === own.org)
+          .filter((h) => h.org === own.org && ACTORLESS_TOOLS.has(h.tool))
           .map((h) => h.id);
         deepStrictEqual(
           tasks.map((t) => t.id).sort(),
