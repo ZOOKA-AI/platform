@@ -6,6 +6,13 @@ import {
   TOKEN_TTL,
 } from "@/lib/auth/registration";
 import {
+  accountAuthV1Enabled,
+  accountEmailIsVerified,
+  consumeAccountVerification,
+  issueAccountToken,
+  lookupAccountVerification,
+} from "@/lib/db/account-auth-v1";
+import {
   emailVerificationToken,
   passwordResetToken,
   user,
@@ -49,12 +56,16 @@ export async function issueVerificationToken(
   userId: string,
   options: { db?: AnyDb; now?: number } = {}
 ): Promise<IssueResult> {
-  const db = options.db ?? (await defaultDb());
   const { token, hash } = newToken();
+  if (!options.db && accountAuthV1Enabled()) {
+    const expiresAt = await issueAccountToken("verification", userId, hash);
+    return { token, hash, expiresAt };
+  }
   const expiresAt = new Date(
     (options.now ?? Date.now()) + TOKEN_TTL.verificationMs
   );
 
+  const db = options.db ?? (await defaultDb());
   await db
     .insert(emailVerificationToken)
     .values({ tokenHash: hash, userId, expiresAt });
@@ -62,7 +73,7 @@ export async function issueVerificationToken(
 }
 
 export type ConsumeResult =
-  | { ok: true; userId: string }
+  | { ok: true; userId: string; emailMarked?: true }
   | { ok: false; reason: "bad_shape" | "unknown_or_used" };
 
 export async function consumeVerificationToken(
@@ -71,6 +82,12 @@ export async function consumeVerificationToken(
 ): Promise<ConsumeResult> {
   if (!isTokenShape(rawToken)) {
     return { ok: false, reason: "bad_shape" };
+  }
+  if (!options.db && accountAuthV1Enabled()) {
+    const userId = await consumeAccountVerification(hashToken(rawToken));
+    return userId
+      ? { ok: true, userId, emailMarked: true }
+      : { ok: false, reason: "unknown_or_used" };
   }
   const db = options.db ?? (await defaultDb());
   const at = new Date(options.now ?? Date.now());
@@ -113,6 +130,9 @@ export async function findVerificationToken(
   if (!isTokenShape(rawToken)) {
     return null;
   }
+  if (!options.db && accountAuthV1Enabled()) {
+    return lookupAccountVerification(hashToken(rawToken));
+  }
   const db = options.db ?? (await defaultDb());
   const rows = await db
     .select({
@@ -132,6 +152,9 @@ export async function isEmailVerified(
   userId: string,
   options: { db?: AnyDb } = {}
 ): Promise<boolean> {
+  if (!options.db && accountAuthV1Enabled()) {
+    return accountEmailIsVerified(userId);
+  }
   const db = options.db ?? (await defaultDb());
   const rows = await db
     .select({ emailVerifiedAt: user.emailVerifiedAt })
@@ -146,6 +169,9 @@ export async function markEmailVerified(
   userId: string,
   options: { db?: AnyDb; now?: number } = {}
 ) {
+  if (!options.db && accountAuthV1Enabled()) {
+    throw new Error("account_verification_token_required");
+  }
   const db = options.db ?? (await defaultDb());
   await db
     .update(user)

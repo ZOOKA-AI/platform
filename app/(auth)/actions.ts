@@ -163,11 +163,14 @@ export const register = async (
 
     if (plan.createAccount) {
       try {
-        await createUser(email, password, attribution);
-        const [created] = await getUser(email);
+        const created = await createUser(email, password, attribution);
         createdUserId = created?.id ?? null;
         if (!createdUserId) {
-          return { status: "unavailable" };
+          // Another registration may have won while bcrypt was running.
+          plan = planRegistration({
+            existing: true,
+            createFailedOnConflict: true,
+          });
         }
       } catch (error) {
         if (isDatabaseUnavailable(error)) {

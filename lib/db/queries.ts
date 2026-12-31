@@ -35,6 +35,15 @@ import type { Attribution } from "@/lib/growth/attribution";
 import { ChatbotError } from "../errors";
 import { defaultWorkspaceNameForEmail } from "../workspace-name";
 import {
+  type AccountIdentity,
+  accountAuthV1Enabled,
+  findAccountIdentity,
+  insertAccountIdentity,
+  issueAccountToken,
+  resetAccountCredential,
+  resolveAccountWorkspace,
+} from "./account-auth-v1";
+import {
   type ChatApprovalTransition,
   chatApprovalTransition,
 } from "./chat-approval-transition";
@@ -69,7 +78,6 @@ import {
   stream,
   subscription,
   suggestion,
-  type User,
   usageEvent,
   user,
   vote,
@@ -490,6 +498,9 @@ export async function ensureUserWorkspace({
   userId: string;
   email: string;
 }): Promise<{ id: string; name: string; role: string } | null> {
+  if (accountAuthV1Enabled()) {
+    return resolveAccountWorkspace(userId, defaultWorkspaceNameForEmail(email));
+  }
   const existingWorkspace = await getWorkspaceForUser(userId);
   if (existingWorkspace) {
     return existingWorkspace;
@@ -1078,13 +1089,16 @@ export function trackWorkspaceUsage({
   });
 }
 
-export async function getUser(email: string): Promise<User[]> {
+export async function getUser(email: string): Promise<AccountIdentity[]> {
   try {
-    // Identity lookup is pre-tenant: it runs during login, before any session
-    // exists, so there is no organisation to scope by. With tenant RLS on, the
-    // runtime role cannot read "User" without app.user_id, so this uses the
-    // bootstrap connection (flag off: that is still the shared handle).
-    return await adminDb().select().from(user).where(eq(user.email, email));
+    if (accountAuthV1Enabled()) {
+      return await findAccountIdentity(email);
+    }
+    return await adminDb()
+      .select({ id: user.id, email: user.email })
+      .from(user)
+      .where(eq(user.email, email))
+      .limit(1);
   } catch (error) {
     throw accountDatabaseError("lookup", error);
   }
@@ -1094,11 +1108,21 @@ export async function createUser(
   email: string,
   password: string,
   attribution?: Attribution | null
-) {
+): Promise<AccountIdentity | null> {
   const hashedPassword = generateHashedPassword(password);
 
   try {
-    return await adminDb()
+    if (accountAuthV1Enabled()) {
+      return await insertAccountIdentity({
+        email,
+        password: hashedPassword,
+        source: attribution?.source,
+        medium: attribution?.medium,
+        campaign: attribution?.campaign,
+        referrer: attribution?.referrer,
+      });
+    }
+    const [created] = await adminDb()
       .insert(user)
       .values({
         email,
@@ -1109,7 +1133,10 @@ export async function createUser(
         signupMedium: attribution?.medium ?? null,
         signupCampaign: attribution?.campaign ?? null,
         signupReferrer: attribution?.referrer ?? null,
-      });
+      })
+      .onConflictDoNothing()
+      .returning({ id: user.id, email: user.email });
+    return created ?? null;
   } catch (error) {
     throw accountDatabaseError("create", error);
   }
@@ -1122,6 +1149,13 @@ export async function createGuestUser() {
   );
 
   try {
+    if (accountAuthV1Enabled()) {
+      const guest = await insertAccountIdentity({ email, password });
+      if (!guest) {
+        throw new Error("guest_account_conflict");
+      }
+      return [guest];
+    }
     return await adminDb().insert(user).values({ email, password }).returning({
       id: user.id,
       email: user.email,
@@ -2634,6 +2668,10 @@ export async function createPasswordResetToken(
   userId: string,
   tokenHash: string
 ) {
+  if (accountAuthV1Enabled()) {
+    await issueAccountToken("reset", userId, tokenHash);
+    return;
+  }
   const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
   // Bootstrap-only table (0052): issued before any session exists.
   await adminDb()
@@ -2654,6 +2692,9 @@ export async function consumePasswordResetToken(
   tokenHash: string,
   newPassword: string
 ): Promise<boolean> {
+  if (accountAuthV1Enabled()) {
+    return resetAccountCredential(tokenHash, generateHashedPassword(newPassword));
+  }
   // The reset link authenticates this operation before a session exists. Keep
   // the claim, password write and sibling-token revocation on that same handle.
   const bootstrap = adminDb();

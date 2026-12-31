@@ -44,7 +44,9 @@ export async function GET(request: Request) {
       }
       return back("invalid");
     }
-    await markEmailVerified(consumed.userId);
+    if (!consumed.emailMarked) {
+      await markEmailVerified(consumed.userId);
+    }
     // A verified address makes the member's pending rewards claimable. Best
     // effort: verification must succeed even if the rewards table is down.
     await releasePending(consumed.userId).catch(() => undefined);

@@ -13,7 +13,7 @@ import { withPlatformClient } from "@/lib/db/platform-client";
 import { serviceConnectionAvailable, serviceDb } from "@/lib/db/service-client";
 import { tenantScopeEnabled } from "@/lib/db/tenant";
 import { runInTenantTransaction } from "@/lib/db/tenant-client";
-import { skillBundleNames, skillName } from "@/lib/workspace/skills/validation";
+import { loadSkillArgumentsFromText } from "@/lib/workspace/skills/validation";
 import { materialiseDueSchedules } from "./schedule";
 import { toolPayloadFor } from "./tool-payload";
 
@@ -319,23 +319,9 @@ export function argumentsFromText(
     };
   }
   if (tool === "load_skill") {
-    const text = `${task.title ?? ""}\n${task.instruction ?? ""}`;
-    const matches = [
-      ...text.matchAll(
-        /\bload_skill[ \t]+([a-z0-9-]+(?:,[a-z0-9-]+)*)(?![a-zA-Z0-9_,-])/g
-      ),
-    ];
-    if (matches.length !== 1) {
-      return {};
-    }
-    const names = matches[0][1].split(",");
-    if (names.length === 1 && skillName.safeParse(names[0]).success) {
-      return { name: names[0] };
-    }
-    if (skillBundleNames.safeParse(names).success) {
-      return { names };
-    }
-    return {};
+    return loadSkillArgumentsFromText(
+      `${task.title ?? ""}\n${task.instruction ?? ""}`
+    );
   }
   const title = clip(task.title ?? "", 120);
   const instruction = clip(task.instruction ?? "", 2000);

@@ -15,6 +15,24 @@ export const skillBundleNames = z
     "Skills must be unique."
   );
 
+export function loadSkillArgumentsFromText(
+  text: string
+): Record<string, string | string[]> {
+  const matches = [
+    ...text.matchAll(
+      /\bload_skill[ \t]+([a-z0-9-]+(?:,[a-z0-9-]+)*)(?![a-zA-Z0-9_,-])/g
+    ),
+  ];
+  if (matches.length !== 1) {
+    return {};
+  }
+  const names = matches[0][1].split(",");
+  if (names.length === 1 && skillName.safeParse(names[0]).success) {
+    return { name: names[0] };
+  }
+  return skillBundleNames.safeParse(names).success ? { names } : {};
+}
+
 const skillFields = {
   description: z.string().trim().min(1).max(2000),
   instructions: z.string().trim().min(1).max(16_000),

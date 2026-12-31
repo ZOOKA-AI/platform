@@ -14,7 +14,13 @@ export const SUPABASE_DATABASE_PROJECTS = {
 
 type DatabaseEnvironment = Readonly<Record<string, string | undefined>>;
 export type DatabaseChannel =
-  "main" | "alias" | "tenant" | "service" | "platform" | "approval_reporter";
+  | "main"
+  | "alias"
+  | "tenant"
+  | "service"
+  | "platform"
+  | "approval_reporter"
+  | "account_auth";
 
 export class DatabaseBindingError extends Error {
   constructor(channel: DatabaseChannel, reason: string) {
@@ -101,7 +107,7 @@ function connectionIdentity(url: string, channel: DatabaseChannel) {
   }
 }
 
-/** The approval observer and its delivery ledger must describe the same database. */
+/** Compare database identity across connections with different credentials. */
 export function sameDatabaseTarget(left: string, right: string): boolean {
   const a = connectionIdentity(left, "approval_reporter");
   const b = connectionIdentity(right, "platform");
@@ -131,6 +137,9 @@ export function assertDatabaseBinding(
   env: DatabaseEnvironment = process.env
 ): string {
   const identity = connectionIdentity(url, channel);
+  if (channel === "account_auth" && identity.role !== "zooka_account_auth_v1") {
+    throw new DatabaseBindingError(channel, "wrong_role");
+  }
   if (identity.overridesIdentity) {
     throw new DatabaseBindingError(channel, "wrong_environment");
   }

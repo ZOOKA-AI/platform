@@ -5,6 +5,7 @@ import { and, asc, desc, eq, lte } from "drizzle-orm";
 import { db } from "@/lib/db/queries";
 import { agentSchedule, agentTask } from "@/lib/db/schema";
 import { isUuid } from "@/lib/db/tenant";
+import { loadSkillArgumentsFromText } from "@/lib/workspace/skills/validation";
 import { isValidCron, isValidTimezone, nextRunAfter } from "./cron";
 import {
   scheduleViewerPredicate,
@@ -135,7 +136,12 @@ export async function materialiseDueSchedules(input: {
         actorUserId: schedule.actorUserId ?? null,
         scheduleId: schedule.id,
         scheduledFor: slot,
-        payload: { tool: schedule.tool },
+        payload: {
+          tool: schedule.tool,
+          ...(schedule.tool === "load_skill"
+            ? loadSkillArgumentsFromText(schedule.instruction)
+            : {}),
+        },
       })
       .onConflictDoNothing({
         target: [agentTask.scheduleId, agentTask.scheduledFor],

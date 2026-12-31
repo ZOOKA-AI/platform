@@ -1,23 +1,18 @@
-import { randomBytes } from "node:crypto";
-import { compare } from "bcrypt-ts";
 import NextAuth, { type DefaultSession } from "next-auth";
 import type { DefaultJWT } from "next-auth/jwt";
 import Credentials from "next-auth/providers/credentials";
 import FacebookProvider from "next-auth/providers/facebook";
 import GoogleProvider from "next-auth/providers/google";
 import MicrosoftEntraIDProvider from "next-auth/providers/microsoft-entra-id";
-import { DUMMY_PASSWORD } from "@/lib/auth/dummy-password";
 import { googleLoginChecks } from "@/lib/auth/google-transaction";
-import { checkPasswordFactor } from "@/lib/auth/password-factor";
+import { authorizePasswordAccount } from "@/lib/auth/password-login";
 import { emailForPhone, readLoginTicket } from "@/lib/auth/phone-otp";
 import { phoneLoginEnabled } from "@/lib/auth/sms";
-import { loginAttemptAllowed, loginSucceeded } from "@/lib/auth/throttle";
+import { resolveTrustedProviderAccount } from "@/lib/auth/provider-account";
 import {
   adminDb,
   createGuestUser,
-  createUser,
   ensureUserWorkspace,
-  getUser,
 } from "@/lib/db/queries";
 import { platformAuditLog } from "@/lib/db/schema";
 import { sendWelcomeEmail } from "@/lib/email/send";
@@ -123,52 +118,7 @@ export const {
       : []),
     Credentials({
       credentials: {},
-      async authorize(
-        { email: rawEmail, password, factorCode }: any,
-        request?: Request
-      ) {
-        // Registration stores normalized addresses. Apply the same casing and
-        // whitespace rules here, including direct credentials callbacks.
-        const email = String(rawEmail ?? "")
-          .trim()
-          .toLowerCase();
-        // Bounded guessing. A throttled attempt does the same bcrypt work and
-        // gives the same neutral failure, so it reveals nothing about the account.
-        const forwarded = request?.headers?.get?.("x-forwarded-for") ?? "";
-        const ip = forwarded.split(",")[0]?.trim() ?? "";
-        if (!loginAttemptAllowed(String(email ?? ""), ip)) {
-          await compare(String(password ?? ""), DUMMY_PASSWORD);
-          return null;
-        }
-
-        const users = await getUser(email);
-
-        if (users.length === 0) {
-          await compare(password, DUMMY_PASSWORD);
-          return null;
-        }
-
-        const [user] = users;
-
-        if (!user.password) {
-          await compare(password, DUMMY_PASSWORD);
-          return null;
-        }
-
-        const passwordsMatch = await compare(password, user.password);
-
-        if (!passwordsMatch) {
-          return null;
-        }
-
-        if (
-          !(await checkPasswordFactor(user.id, String(factorCode ?? "").trim()))
-        ) {
-          return null;
-        }
-        loginSucceeded(String(email ?? ""));
-        return { ...user, type: "regular" };
-      },
+      authorize: authorizePasswordAccount,
     }),
     ...(phoneLoginEnabled
       ? [
@@ -182,15 +132,11 @@ export const {
               }
               // رقم مُتحقَّق منه فقط يصل إلى هنا عبر تذكرة موقّعة قصيرة العمر.
               const email = emailForPhone(phone);
-              let [existing] = await getUser(email);
-              if (!existing) {
-                await createUser(email, randomBytes(24).toString("hex"));
-                [existing] = await getUser(email);
-              }
-              if (!existing) {
+              const { identity } = await resolveTrustedProviderAccount(email);
+              if (!identity) {
                 return null;
               }
-              return { ...existing, type: "regular" };
+              return { ...identity, type: "regular" };
             },
           }),
         ]
@@ -217,18 +163,16 @@ export const {
       ) {
         return false;
       }
-      let [existing] = await getUser(email);
-      if (!existing) {
-        // First Google login: create the local account with an unguessable
-        // password so the email/password path stays closed until a reset.
-        await createUser(email, randomBytes(24).toString("hex"));
-        [existing] = await getUser(email);
-        // A delivery failure must not interrupt the first OAuth sign-in.
+      const { identity, created } = await resolveTrustedProviderAccount(email);
+      if (!identity) {
+        return false;
+      }
+      if (created) {
         sendWelcomeEmail(email, "ar").catch(() => false);
       }
       // Replace Google's subject id with our own user id for the JWT below.
-      user.id = existing.id;
-      user.email = existing.email;
+      user.id = identity.id;
+      user.email = identity.email;
       user.type = "regular";
       return true;
     },

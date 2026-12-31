@@ -1,16 +1,15 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
-import { compare } from "bcrypt-ts";
 import { sql } from "drizzle-orm";
 import {
   type SettingsStore,
   withAccountSettings,
 } from "@/lib/db/account-settings";
-import { adminDb } from "@/lib/db/queries";
 import {
   decryptWorkspaceSecret,
   encryptWorkspaceSecret,
 } from "@/lib/workspace/secrets/crypto";
+import { verifyFactorPassword } from "./account-credentials";
 import { base32, validStep } from "./authenticator";
 import { createThrottle } from "./throttle";
 
@@ -102,10 +101,8 @@ export async function manageFactor(
   ) {
     return null;
   }
-  const [row] = await adminDb().execute<{ password: string | null }>(sql`
-    SELECT password FROM public."User" WHERE id = ${id}
-  `);
-  if (!row?.password || !(await compare(password, row.password))) {
+  const verified = await verifyFactorPassword(id, password);
+  if (!verified) {
     return null;
   }
   if (op === "disable") {
@@ -128,15 +125,13 @@ export async function manageFactor(
       state: "setup" as const,
       secret: base32(seed),
       recovery,
-      proof: encryptWorkspaceSecret(ticket, id, `factor-setup:${row.password}`),
+      proof: verified.encryptSetup(ticket),
     };
   }
   if (op !== "enable" || proof.length > 1024) {
     return null;
   }
-  const pending = JSON.parse(
-    decryptWorkspaceSecret(proof, id, `factor-setup:${row.password}`)
-  );
+  const pending = JSON.parse(verified.decryptSetup(proof));
   if (pending.expires <= Date.now()) {
     return null;
   }

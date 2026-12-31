@@ -10,6 +10,7 @@ import {
 } from "vitest";
 import { DUMMY_PASSWORD } from "@/lib/auth/dummy-password";
 import { loginIpThrottle, loginThrottle } from "@/lib/auth/throttle";
+import { DatabaseUnavailableError } from "@/lib/db/diagnostics";
 
 type Authorize = (
   credentials: Record<string, unknown>,
@@ -33,7 +34,7 @@ interface AuthConfiguration {
 const mocks = vi.hoisted(() => ({
   execute: vi.fn(),
   config: null as AuthConfiguration | null,
-  getUser: vi.fn(),
+  readLoginCredential: vi.fn(),
   createGuestUser: vi.fn(),
   createUser: vi.fn(),
   ensureUserWorkspace: vi.fn(),
@@ -60,13 +61,17 @@ vi.mock("bcrypt-ts", async (importOriginal) => {
 vi.mock("@/lib/auth/dummy-password", () => ({
   DUMMY_PASSWORD: hashSync("synthetic-dummy-password", 4),
 }));
+vi.mock("@/lib/db/account-auth-v1", () => ({
+  accountAuthV1Enabled: () => true,
+  readLoginCredential: mocks.readLoginCredential,
+}));
 vi.mock("@/lib/db/queries", () => ({
   adminDb: () => ({
     execute: mocks.execute,
     transaction: (work: (tx: { execute: typeof mocks.execute }) => unknown) =>
       work({ execute: mocks.execute }),
   }),
-  getUser: mocks.getUser,
+  getUser: vi.fn(),
   createGuestUser: mocks.createGuestUser,
   createUser: mocks.createUser,
   ensureUserWorkspace: mocks.ensureUserWorkspace,
@@ -135,10 +140,9 @@ beforeEach(() => {
     loginThrottle.reset(`login:${email}`);
   }
   loginIpThrottle.reset(`login:${IP}`);
-  // Simulate the exact equality used by getUser: registration stores lowercase.
-  mocks.getUser.mockReset();
-  mocks.getUser.mockImplementation(async (email: string) =>
-    email === EMAIL ? [user] : []
+  mocks.readLoginCredential.mockReset();
+  mocks.readLoginCredential.mockImplementation(async (email: string) =>
+    email === EMAIL ? user : null
   );
   mocks.createGuestUser.mockResolvedValue([
     { id: "guest-fixture", email: "guest-fixture" },
@@ -180,7 +184,8 @@ describe("credentials email normalization", () => {
 
       expect(result?.id).toBe(user.id);
       expect(result?.type).toBe("regular");
-      expect(mocks.getUser).toHaveBeenCalledWith(EMAIL);
+      expect(result).not.toHaveProperty("password");
+      expect(mocks.readLoginCredential).toHaveBeenCalledWith(EMAIL);
       expect(compare).toHaveBeenCalledWith(PASSWORD, user.password);
       expect(mocks.createUser).not.toHaveBeenCalled();
     }
@@ -199,7 +204,7 @@ describe("credentials email normalization", () => {
     async (condition) => {
       const email = condition === "unknown account" ? UNKNOWN_EMAIL : EMAIL;
       if (condition === "account without password") {
-        mocks.getUser.mockResolvedValue([{ ...user, password: null }]);
+        mocks.readLoginCredential.mockResolvedValue({ ...user, password: null });
       }
 
       expect(await attempt(email)).toBeNull();
@@ -213,10 +218,10 @@ describe("credentials email normalization", () => {
       const email = index % 2 ? ` ${EMAIL.toUpperCase()} ` : EMAIL;
       expect(await attempt(email, "wrong-password")).toBeNull();
     }
-    expect(mocks.getUser).toHaveBeenCalledTimes(10);
+    expect(mocks.readLoginCredential).toHaveBeenCalledTimes(10);
 
     expect(await attempt(` ${EMAIL.toUpperCase()} `)).toBeNull();
-    expect(mocks.getUser).toHaveBeenCalledTimes(10);
+    expect(mocks.readLoginCredential).toHaveBeenCalledTimes(10);
     expect(compare).toHaveBeenLastCalledWith(PASSWORD, DUMMY_PASSWORD);
   });
 
@@ -229,14 +234,14 @@ describe("credentials email normalization", () => {
       id: user.id,
     });
     expect(await attempt(EMAIL, "wrong-password")).toBeNull();
-    expect(mocks.getUser).toHaveBeenCalledTimes(11);
+    expect(mocks.readLoginCredential).toHaveBeenCalledTimes(11);
   });
 
   it("propagates lookup failures without treating them as invalid credentials", async () => {
     const failure = new Error("synthetic lookup unavailable");
-    mocks.getUser.mockRejectedValueOnce(failure);
+    mocks.readLoginCredential.mockRejectedValueOnce(failure);
 
-    await expect(attempt(EMAIL)).rejects.toBe(failure);
+    await expect(attempt(EMAIL)).rejects.toBeInstanceOf(DatabaseUnavailableError);
     expect(compare).not.toHaveBeenCalled();
   });
 
@@ -247,7 +252,7 @@ describe("credentials email normalization", () => {
       type: "guest",
     });
     expect(mocks.createGuestUser).toHaveBeenCalledOnce();
-    expect(mocks.getUser).not.toHaveBeenCalled();
+    expect(mocks.readLoginCredential).not.toHaveBeenCalled();
   });
 });
 

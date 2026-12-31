@@ -6,6 +6,7 @@ import {
   DatabaseBindingError,
   type DatabaseChannel,
   primaryDatabaseUrl,
+  sameDatabaseTarget,
   SUPABASE_DATABASE_PROJECTS,
 } from "@/lib/db/connection-policy";
 import {
@@ -32,6 +33,28 @@ const sessionPooled = (project: string, user = "zooka_platform") =>
 afterEach(() => vi.unstubAllEnvs());
 
 describe("deployed Supabase identities", () => {
+  it("requires the dedicated authenticator on the same database as settings", () => {
+    const env = { VERCEL_ENV: "preview" };
+    const auth = pooled(preview, "zooka_account_auth_v1");
+    expect(assertDatabaseBinding(auth, "account_auth", env)).toBe(auth);
+    expect(sameDatabaseTarget(auth, direct(preview, "zooka_service"))).toBe(
+      true
+    );
+    expect(sameDatabaseTarget(auth, direct(production, "zooka_service"))).toBe(
+      false
+    );
+    expect(() =>
+      assertDatabaseBinding(pooled(preview, "zooka_service"), "account_auth", env)
+    ).toThrow(/wrong_role/);
+    expect(() =>
+      assertDatabaseBinding(
+        pooled(production, "zooka_account_auth_v1"),
+        "account_auth",
+        env
+      )
+    ).toThrow(/wrong_environment/);
+  });
+
   for (const channel of channels) {
     it(`${channel} accepts its direct and pooled project, refusing the other environment`, () => {
       for (const [environment, own, other] of [
