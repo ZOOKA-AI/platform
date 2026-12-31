@@ -84,6 +84,12 @@ export async function prepare() {
     await tx`create policy primary_schedule_read on "AgentSchedule" for select to zooka_primary using (true)`;
     await tx`grant select (id,status,"startedAt",detail) on "SchedulerRun" to zooka_service`;
     await tx`create policy service_server_select on "SchedulerRun" for select to zooka_service using (true)`;
+    // EU service_server_select is already documented for AgentTask. The
+    // scheduler dispatch path needs only the four identity columns selected
+    // by getTaskDispatchMetadata, not the hosted role's table-wide access.
+    await tx`grant select (id,"organizationId","actorUserId","ownerAgentId")
+      on "AgentTask" to zooka_service`;
+    await tx`create policy service_server_select on "AgentTask" for select to zooka_service using (true)`;
     // Reviewed EU baseline (platform-role.sql), plus the exact compatibility SQL below.
     await tx`grant select (id,"organizationId","createdAt",payload,title,instruction,"ownerAgentId",status)
       on "AgentTask" to zooka_platform`;
@@ -201,6 +207,23 @@ export async function prepare() {
     `;
     strictEqual(platformIsolation.restricted, true,
       "Platform metadata role must not read membership, identity, approvals, results or mutate tasks/schedules");
+    const [dispatchAcl] = await tx`
+      select to_jsonb(ARRAY(select a.attname::text from pg_attribute a
+        where a.attrelid='public."AgentTask"'::regclass
+        and a.attnum>0 and not a.attisdropped
+        and has_column_privilege('zooka_service',a.attrelid,a.attnum,'SELECT')
+        order by a.attname::text)) as selected,
+        not has_table_privilege('zooka_service','public."AgentTask"','SELECT')
+        and not has_any_column_privilege('zooka_service','public."AgentTask"','SELECT WITH GRANT OPTION')
+        and not has_any_column_privilege('zooka_service','public."AgentTask"','INSERT,UPDATE,REFERENCES')
+        and not has_table_privilege('zooka_service','public."AgentTask"','DELETE,TRUNCATE,TRIGGER,MAINTAIN')
+        and not exists (select from pg_auth_members where member='zooka_service'::regrole)
+        and not exists (select from pg_roles where rolname='zooka_service' and rolbypassrls)
+        as restricted
+    `;
+    deepStrictEqual(dispatchAcl.selected, ["actorUserId","id","organizationId","ownerAgentId"]);
+    strictEqual(dispatchAcl.restricted, true,
+      "Synthetic service dispatch may only read the four reviewed identity columns");
     await tx`create policy existing_service on public."AgentApproval"
       for select to zooka_service using (true)`;
     await tx`grant select (id,"taskId","organizationId",status,"createdAt")
@@ -359,6 +382,23 @@ export async function seed(db) {
       row_security_active('"AgentTask"') as rls FROM "AgentTask" where id=${personalTask}`;
     deepStrictEqual({ ...metadata }, { id: personalTask, organizationId: owner.org,
       actorUserId: owner.user, rls: true }, "Platform must discover identity metadata without a tenant membership grant");
+    await tx`set local role zooka_service`;
+    const [dispatch] = await tx`select id,"organizationId","actorUserId","ownerAgentId"
+      from "AgentTask" where id=${personalTask} and "organizationId"=${owner.org}
+      and ("ownerAgentId" is null or "ownerAgentId"=${owner.agent}) limit 1`;
+    deepStrictEqual({ ...dispatch }, {
+      id: personalTask, organizationId: owner.org, actorUserId: owner.user, ownerAgentId: owner.agent,
+    }, "Service must perform the exact actor/assignment metadata query before re-entering tenant scope");
+    const [serviceRls] = await tx`select row_security_active('"AgentTask"') as active`;
+    strictEqual(serviceRls.active, true);
+    const wrongWorkspace = await tx`select id,"organizationId","actorUserId","ownerAgentId"
+      from "AgentTask" where id=${personalTask} and "organizationId"=${principals[0].org}
+      and ("ownerAgentId" is null or "ownerAgentId"=${owner.agent}) limit 1`;
+    const wrongAssignment = await tx`select id,"organizationId","actorUserId","ownerAgentId"
+      from "AgentTask" where id=${personalTask} and "organizationId"=${owner.org}
+      and ("ownerAgentId" is null or "ownerAgentId"=${principals[0].agent}) limit 1`;
+    strictEqual(wrongWorkspace.length, 0);
+    strictEqual(wrongAssignment.length, 0);
     await tx`set local role zooka_runtime`;
     await tx`select set_config('app.organization_id',${owner.org},true)`;
     for (const [viewer, expected] of [[owner.user, 1], [sharedUser, 0], [principals[0].user, 0]]) {
@@ -389,7 +429,9 @@ export async function seed(db) {
   console.log("PERSONAL_ACTOR_VISIBILITY_PASSED", JSON.stringify({
     synthetic: true, owning_actor_task_and_approval: 1,
     same_workspace_peer_task_and_approval: 0, foreign_workspace_task_and_approval: 0,
-    denied_peer_updates: 2, rolled_back: true,
+    denied_peer_updates: 2, service_dispatch_metadata: true,
+    wrong_workspace_dispatch_denied: true, wrong_assignment_dispatch_denied: true,
+    rolled_back: true,
   }));
   return { principals, holds, sharedUser };
 }
