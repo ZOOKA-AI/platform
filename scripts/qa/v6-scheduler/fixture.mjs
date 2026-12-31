@@ -8,6 +8,14 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
+import {
+  APPROVAL_POLICY_DIGEST,
+  APPROVAL_SOURCE_OK,
+  readVerifiedAggregate,
+  reviewedApprovalDigest,
+  verifyAggregateReader,
+} from "../../../lib/db/approval-aggregate.mjs";
+import { previewAggregateDraft } from "../approval-reporter/preview-aggregate-draft.mjs";
 import tenant from "../../../lib/db/tenant.ts";
 import tenantClient from "../../../lib/db/tenant-client.ts";
 import {
@@ -54,9 +62,20 @@ export async function prepare() {
         and with_check like '%app_is_org_member%') as guarded`;
   strictEqual(policy.guarded, true, "AgentTask must use migration 0062");
 
-  // The generic migrator deliberately omits the dedicated reporter ACL.
-  // Only provision the logins in this fresh disposable instance.
-  await db.begin(async (tx) => {
+  // Legacy 0093 is deliberately incompatible with the restrictive 0083
+  // policy. Keep that fail-closed behavior tested in a rolled-back transaction.
+  const legacyAcl = readFileSync(
+    "lib/db/migrations/pending/0093_approval_alert_monitor.sql",
+    "utf8"
+  );
+  await rejects(
+    db.begin(async (tx) => { await tx.unsafe(legacyAcl).simple(); }),
+    { code: "P0001", message: /approval_reporter_unverified_policy/ }
+  );
+
+  // Provision only this disposable synthetic QA catalog. No hosted catalog
+  // is discovered, changed, or accepted automatically by the fixture.
+  const digest = await db.begin(async (tx) => {
     await tx`create role zooka_platform noinherit`;
     await tx`create role zooka_service noinherit`;
     await tx`create role zooka_primary noinherit`;
@@ -76,11 +95,63 @@ export async function prepare() {
     await tx`create policy scheduler_run_insert on "SchedulerRun" for insert to zooka_platform with check (status='running')`;
     await tx`create policy scheduler_run_update on "SchedulerRun" for update to zooka_platform
       using (true) with check (status in ('finished','idle','failed'))`;
-    const acl = readFileSync(
-      "lib/db/migrations/pending/0093_approval_alert_monitor.sql",
-      "utf8"
-    );
-    await tx.unsafe(acl).simple();
+    // Match the previously reviewed restricted QA model without changing
+    // tenant predicates or replacing any existing permissive policy.
+    const approvalPolicies = () => tx`
+      select policyname, permissive, cmd, qual, with_check,
+        to_jsonb(ARRAY(select unnest(roles)::text order by 1)) as roles
+      from pg_policies where schemaname='public' and tablename='AgentApproval'
+      order by policyname
+    `;
+    const before = await approvalPolicies();
+    const personal = before.find((p) => p.policyname === "personal_task_visibility");
+    strictEqual(before.filter((p) => p.permissive === "RESTRICTIVE").length, 1);
+    strictEqual(personal?.permissive, "RESTRICTIVE");
+    strictEqual(personal?.cmd, "ALL");
+    deepStrictEqual(personal?.roles, ["public"]);
+    strictEqual(typeof personal?.qual, "string");
+    strictEqual(personal.qual, personal.with_check);
+    match(personal.qual, /AgentTask/);
+    match(personal.qual, /organizationId/);
+
+    // In the QA fixture the task visibility restriction applies to the
+    // exact three application identities; the PUBLIC boundary still denies
+    // access to every identity outside that set plus the verified service.
+    await tx`alter policy personal_task_visibility on public."AgentApproval"
+      to zooka_app,zooka_runtime,zooka_primary`;
+    await tx`create policy preview_personal_role_boundary on public."AgentApproval"
+      as restrictive for all to public
+      using (current_user::text = any ('{zooka_app,zooka_runtime,zooka_primary,zooka_service}'::text[]))
+      with check (current_user::text = any ('{zooka_app,zooka_runtime,zooka_primary,zooka_service}'::text[]))`;
+    await tx`create policy existing_service on public."AgentApproval"
+      for select to zooka_service using (true)`;
+    await tx`grant select (id,"taskId","organizationId",status,"createdAt")
+      on public."AgentApproval" to zooka_service`;
+
+    const after = await approvalPolicies();
+    const added = ["existing_service", "preview_personal_role_boundary"];
+    deepStrictEqual(after.filter((p) => !added.includes(p.policyname)),
+      before.map((p) => p === personal
+        ? { ...p, roles: ["zooka_app","zooka_primary","zooka_runtime"] }
+        : p));
+    strictEqual(after.length, before.length + added.length);
+    const [catalog] = await tx.unsafe(`
+      select ${APPROVAL_SOURCE_OK} as source_ok,
+        ${APPROVAL_POLICY_DIGEST} as digest,
+        not has_column_privilege('zooka_service','public."AgentApproval"','reason','SELECT')
+        and not has_table_privilege('zooka_service','public."AgentApproval"','SELECT')
+        and not has_any_column_privilege('zooka_service','public."AgentApproval"','INSERT,UPDATE,REFERENCES')
+        and not has_table_privilege('zooka_service','public."AgentApproval"','DELETE,TRUNCATE,TRIGGER,MAINTAIN')
+        as service_restricted`);
+    strictEqual(catalog.source_ok, true, "Synthetic approved QA catalog must match the aggregate contract");
+    strictEqual(catalog.service_restricted, true, "Service must only have the five approved columns");
+    // Digest is generated exclusively by this guarded synthetic installer
+    // after verifying the known source, never by a hosted/reporting login.
+    const approvedDigest = reviewedApprovalDigest(catalog.digest);
+    await tx.unsafe(previewAggregateDraft(approvedDigest)).simple();
+    const [installed] = await tx.unsafe(`select ${APPROVAL_POLICY_DIGEST} as digest`);
+    strictEqual(installed.digest, approvedDigest, "Aggregate installation must not modify approval policy or ACL");
+    return approvedDigest;
   });
 
   const roles = {};
@@ -110,7 +181,31 @@ export async function prepare() {
     Object.keys(roles).length,
     "All scheduler logins must be restricted"
   );
+  const reporter = postgres(roles.zooka_approval_reporter, { max: 1, connect_timeout: 5 });
+  try {
+    strictEqual(await verifyAggregateReader(reporter, digest), true);
+    strictEqual(await readVerifiedAggregate(reporter, digest), 0,
+      "Empty synthetic fixture must return zero, not null");
+    strictEqual(await readVerifiedAggregate(reporter, "0".repeat(64)), null,
+      "Unreviewed digest must fail closed");
+    for (const statement of [
+      'SELECT id FROM public."AgentApproval"',
+      'SELECT reason FROM public."AgentApproval"',
+      'SELECT * FROM public."AgentTask"',
+      'UPDATE public."AgentApproval" SET status=\'approved\'',
+      'DELETE FROM public."AgentApproval"',
+      'INSERT INTO public."AgentApproval" DEFAULT VALUES',
+      'TRUNCATE public."AgentApproval"',
+      'SELECT * FROM public.approval_alert_delivery',
+      'SET ROLE zooka_service',
+    ]) {
+      await rejects(reporter.unsafe(statement), { code: "42501" });
+    }
+  } finally {
+    await reporter.end();
+  }
   return {
+    APPROVAL_REPORTER_POLICY_SHA256: digest,
     DATABASE_URL: roles.zooka_primary,
     POSTGRES_URL: roles.zooka_primary,
     DATABASE_URL_PLATFORM: roles.zooka_platform,
