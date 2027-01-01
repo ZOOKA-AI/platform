@@ -33,10 +33,10 @@ test("flag-off queue respects workspace and emergency state concurrently on Post
   const pg = postgres(url as string, { max: 2 });
   try {
     await pg.unsafe(`DROP TABLE IF EXISTS "AgentApproval"; DROP TABLE IF EXISTS "AgentTask"; DROP TABLE IF EXISTS "AgentDecision";
-      CREATE TABLE "AgentTask" (id uuid primary key, "organizationId" text, "createdAt" timestamp, payload json, title text, instruction text, "ownerAgentId" uuid, status text);
+      CREATE TABLE "AgentTask" (id uuid primary key, "organizationId" text, "createdAt" timestamp, payload json, title text, instruction text, "ownerAgentId" uuid, status text, "actorUserId" uuid);
       CREATE TABLE "AgentApproval" (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "taskId" uuid, "organizationId" text, status text, "createdAt" timestamp NOT NULL DEFAULT now());
       CREATE TABLE "AgentDecision" ("organizationId" text, state text, "createdAt" timestamp);
-      INSERT INTO "AgentTask" VALUES ('11111111-1111-4111-8111-111111111111','org-a',now(),NULL,'a','a',NULL,'pending'), ('22222222-2222-4222-8222-222222222222','org-b',now(),NULL,'b','b',NULL,'pending');`);
+      INSERT INTO "AgentTask" VALUES ('11111111-1111-4111-8111-111111111111','org-a',now(),'{"tool":"workspace_readiness_inspect"}','a','a',NULL,'pending'), ('22222222-2222-4222-8222-222222222222','org-b',now(),'{"tool":"workspace_readiness_inspect"}','b','b',NULL,'pending');`);
     const { readWorkspaceQueue } = await import("@/lib/agents/scheduler");
     const [a, b] = await Promise.all([
       readWorkspaceQueue("org-a", 10),

@@ -49,10 +49,10 @@ test("tenant context is cleared on the same pooled PostgreSQL connection", {
   holder.db = drizzle(runtime);
   try {
     await admin.unsafe(`DROP TABLE IF EXISTS "AgentApproval"; DROP TABLE IF EXISTS "AgentTask"; DROP TABLE IF EXISTS "AgentDecision";
-      CREATE TABLE "AgentTask" (id uuid primary key, "organizationId" text, "createdAt" timestamp, payload json, title text, instruction text, "ownerAgentId" uuid, status text);
+      CREATE TABLE "AgentTask" (id uuid primary key, "organizationId" text, "createdAt" timestamp, payload json, title text, instruction text, "ownerAgentId" uuid, status text, "actorUserId" uuid);
       CREATE TABLE "AgentApproval" (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "taskId" uuid, "organizationId" text, status text, "createdAt" timestamp NOT NULL DEFAULT now());
       CREATE TABLE "AgentDecision" ("organizationId" text, state text, "createdAt" timestamp);
-      INSERT INTO "AgentTask" VALUES ('11111111-1111-4111-8111-111111111111','org-a',now(),NULL,'a','a',NULL,'pending');
+      INSERT INTO "AgentTask" VALUES ('11111111-1111-4111-8111-111111111111','org-a',now(),'{"tool":"workspace_readiness_inspect"}','a','a',NULL,'pending');
       ALTER TABLE "AgentTask" ENABLE ROW LEVEL SECURITY; ALTER TABLE "AgentTask" FORCE ROW LEVEL SECURITY;
       ALTER TABLE "AgentApproval" ENABLE ROW LEVEL SECURITY; ALTER TABLE "AgentApproval" FORCE ROW LEVEL SECURITY;
       ALTER TABLE "AgentDecision" ENABLE ROW LEVEL SECURITY; ALTER TABLE "AgentDecision" FORCE ROW LEVEL SECURITY;

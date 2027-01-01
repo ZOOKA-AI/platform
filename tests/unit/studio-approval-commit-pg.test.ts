@@ -3,6 +3,10 @@ import { readFileSync } from "node:fs";
 import postgres from "postgres";
 import { expect, test, vi } from "vitest";
 import {
+  agentActorFixtureColumns,
+  createFixtureDispatchUrl,
+} from "./agent-actor-fixture";
+import {
   createGateQueueDatabase,
   focusedStudioTest,
   inQueueGate,
@@ -56,6 +60,7 @@ async function prepare(db: ReturnType<typeof postgres>) {
   ]) {
     await db.unsafe(readFileSync(`lib/db/migrations/${migration}`, "utf8"));
   }
+  await db.unsafe(agentActorFixtureColumns);
   await db`GRANT SELECT ON "AgentDecision" TO zooka_runtime`;
   await db`GRANT SELECT, INSERT, UPDATE ON "AgentTask", "AgentApproval",
     "StudioSpendApproval" TO zooka_runtime`;
@@ -83,6 +88,11 @@ test("a studio approval commits before submission and survives a lost provider r
   vi.stubEnv("RUNCOMFY_MAX_SPEND_USD", "0.50");
   try {
     await prepare(observer);
+    // Provision a fixture-only metadata channel, not the admin connection.
+    vi.stubEnv(
+      "DATABASE_URL_SERVICE",
+      await createFixtureDispatchUrl(observer, adminUrl)
+    );
     const { runTask, WORKER_TOOLS } = await import("@/lib/agents/worker");
     const { admittedStep, admitWorkspaceRun } = await import(
       "@/lib/agents/admission"

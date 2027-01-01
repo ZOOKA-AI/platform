@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import postgres from "postgres";
 import { expect, test, vi } from "vitest";
+import { agentActorFixtureColumns } from "./agent-actor-fixture";
 import { createGateQueueDatabase, inQueueGate } from "./queue-disposable-pg";
 
 vi.mock("@/lib/db/pool-lifecycle", () => ({
@@ -54,6 +55,7 @@ test("HTTP scheduler recovers a read, respects approval and never replays a char
         )
       );
     }
+    await db.unsafe(agentActorFixtureColumns);
     await db`INSERT INTO "Organization" (id) VALUES (${org})`;
     await db`INSERT INTO "WorkspaceSkill" ("organizationId",name,description,instructions)
       VALUES (${org},'recovery-check','Synthetic test','Read this isolated fixture')`;

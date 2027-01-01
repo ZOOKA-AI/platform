@@ -512,6 +512,16 @@ export async function runScheduler(
     // Keep the same scope marker on every terminal outcome, including
     // failures and capacity skips, so a manual run cannot mask a missed cron.
     const scope = { config: { organizationId: config.organizationId } };
+    // Persist operational settings only; actor identity is dispatch context.
+    const recordedConfig = {
+      ...scope.config,
+      batchSize: config.batchSize,
+      globalLimit: config.globalLimit,
+      perOrganizationLimit: config.perOrganizationLimit,
+      maxWorkspaceScan: config.maxWorkspaceScan,
+      dispatchTimeoutMs: config.dispatchTimeoutMs,
+      tool: config.tool,
+    };
     let runId: string | undefined;
     try {
       runId = (
@@ -891,7 +901,7 @@ export async function runScheduler(
                 "claimedCount"=${chosen.length}, "succeededCount"=${succeeded},
                 "failedCount"=${failed}, "skippedCount"=${skipped},
                 "reclaimedCount"=${repaired.length},
-                detail=${sql.json({ config: { ...config }, queue: queueSummary, reason, outcomes, repaired, materialised, materialiseError })}
+                detail=${sql.json({ config: recordedConfig, queue: queueSummary, reason, outcomes, repaired, materialised, materialiseError })}
                 where id = ${runId}`;
 
       return {

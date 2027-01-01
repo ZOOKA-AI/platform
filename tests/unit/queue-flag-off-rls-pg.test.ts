@@ -39,7 +39,7 @@ test("flag-off queue sets tenant context for an RLS-limited role", {
   const runtime = postgres(runtimeUrl as string, { max: 1 });
   try {
     await admin.unsafe(`DROP TABLE IF EXISTS "AgentApproval"; DROP TABLE IF EXISTS "AgentTask"; DROP TABLE IF EXISTS "AgentDecision"; DROP TABLE IF EXISTS "OrganizationMember";
-      CREATE TABLE "AgentTask" (id uuid primary key, "organizationId" text, "createdAt" timestamp, payload json, title text, instruction text, "ownerAgentId" uuid, status text);
+      CREATE TABLE "AgentTask" (id uuid primary key, "organizationId" text, "createdAt" timestamp, payload json, title text, instruction text, "ownerAgentId" uuid, status text, "actorUserId" uuid);
       CREATE TABLE "AgentApproval" (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "taskId" uuid, "organizationId" text, status text, "createdAt" timestamp NOT NULL DEFAULT now());
       CREATE TABLE "AgentDecision" ("organizationId" text, state text, "createdAt" timestamp);
       CREATE TABLE "OrganizationMember" ("organizationId" text, "userId" text);
@@ -50,7 +50,7 @@ test("flag-off queue sets tenant context for an RLS-limited role", {
         SELECT CASE WHEN org IS NULL OR org = '' THEN false WHEN public.app_tenant_subject() IS NULL THEN true
           ELSE EXISTS (SELECT 1 FROM public."OrganizationMember" m WHERE m."organizationId"::text = org AND m."userId"::text = public.app_tenant_subject()) END
       $$;
-      INSERT INTO "AgentTask" VALUES ('11111111-1111-4111-8111-111111111111','org-a',now(),NULL,'a','a',NULL,'pending'), ('22222222-2222-4222-8222-222222222222','org-b',now(),NULL,'b','b',NULL,'pending');
+      INSERT INTO "AgentTask" VALUES ('11111111-1111-4111-8111-111111111111','org-a',now(),'{"tool":"workspace_readiness_inspect"}','a','a',NULL,'pending'), ('22222222-2222-4222-8222-222222222222','org-b',now(),'{"tool":"workspace_readiness_inspect"}','b','b',NULL,'pending');
       INSERT INTO "AgentDecision" VALUES ('org-b','EMERGENCY_STOP',now());
       ALTER TABLE "AgentTask" ENABLE ROW LEVEL SECURITY; ALTER TABLE "AgentTask" FORCE ROW LEVEL SECURITY;
       ALTER TABLE "AgentApproval" ENABLE ROW LEVEL SECURITY; ALTER TABLE "AgentApproval" FORCE ROW LEVEL SECURITY;

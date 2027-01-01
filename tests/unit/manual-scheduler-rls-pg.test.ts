@@ -2,6 +2,10 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
 import { expect, test, vi } from "vitest";
+import {
+  agentActorFixtureColumns,
+  createFixtureDispatchUrl,
+} from "./agent-actor-fixture";
 import { createGateQueueDatabase, inQueueGate } from "./queue-disposable-pg";
 
 const session = vi.hoisted(() => ({ getWorkspaceContext: vi.fn() }));
@@ -42,6 +46,11 @@ test("a manual run commits the owner's due task before scanning the queue", {
     ]) {
       await admin.unsafe(readFileSync(`lib/db/migrations/${file}`, "utf8"));
     }
+    await admin.unsafe(agentActorFixtureColumns);
+    vi.stubEnv(
+      "DATABASE_URL_SERVICE",
+      await createFixtureDispatchUrl(admin, adminUrl)
+    );
     // Prove the independent transaction keeps the caller's subject as well as the workspace.
     await admin.unsafe(`ALTER TABLE "AgentSchedule" ENABLE ROW LEVEL SECURITY;
       GRANT SELECT, UPDATE ON "AgentSchedule" TO zooka_runtime;
@@ -51,8 +60,8 @@ test("a manual run commits the owner's due task before scanning the queue", {
       )`);
     await admin`INSERT INTO "AgentIdentity" (id,"organizationId",slug,"displayName",role,"keyHash","allowedTools",scopes)
        VALUES (${agent},${org},'manual','Manual','worker',${randomUUID()},'["workspace_readiness_inspect"]','["task:claim","task:report"]')`;
-    await admin`INSERT INTO "AgentSchedule" (id,"organizationId","agentId",title,instruction,tool,"cronExpression","nextRunAt","createdBy")
-       VALUES (${schedule},${org},${agent},'Workspace report','Read the fixture','workspace_readiness_inspect','0 2 * * *',now()-interval '1 minute',${user})`;
+    await admin`INSERT INTO "AgentSchedule" (id,"organizationId","agentId",title,instruction,tool,"cronExpression","nextRunAt","createdBy","actorUserId")
+       VALUES (${schedule},${org},${agent},'Workspace report','Read the fixture','workspace_readiness_inspect','0 2 * * *',now()-interval '1 minute',${user},${user})`;
     const { POST } = await import("@/app/api/agents/queue/run/route");
     for (const count of [1, 0]) {
       const response = await POST(
