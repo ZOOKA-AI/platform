@@ -59,7 +59,9 @@ test("chat tools and both layouts control only their bound Chromium tab", async 
   `);
   // Mirror the actor column read by browserOwnerPredicate (migration 0083).
   // This fixture does not replay all personal connector policies.
-  await pg.exec('ALTER TABLE "AgentTask" ADD COLUMN IF NOT EXISTS "actorUserId" uuid');
+  await pg.exec(
+    'ALTER TABLE "AgentTask" ADD COLUMN IF NOT EXISTS "actorUserId" uuid'
+  );
   localDb = drizzle(pg);
   const temp = await mkdtemp(join(tmpdir(), "v6-chat-"));
   onTestFinished(() => rm(temp, { recursive: true, force: true }));
@@ -167,7 +169,9 @@ test("chat tools and both layouts control only their bound Chromium tab", async 
     ? undefined
     : JSON.stringify({
         result: first,
-        sessions: (await pg.query('SELECT status, "lastError" FROM "BrowserSession"')).rows,
+        sessions: (
+          await pg.query('SELECT status, "lastError" FROM "BrowserSession"')
+        ).rows,
       });
   expect(first, diagnostic).toMatchObject({ ok: true, status: 200 });
   const id = first.sessionId;

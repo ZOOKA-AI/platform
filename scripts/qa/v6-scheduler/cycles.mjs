@@ -186,7 +186,10 @@ export async function verifyRuns(
       deepStrictEqual(outcomes, []);
       // Historical actorless external holds remain persisted but are hidden by
       // 0083. The scheduler counts only authorized workspace-visible holds.
-      strictEqual(queue.waitingApproval, holds.filter((h) => !h.legacyActorless).length);
+      strictEqual(
+        queue.waitingApproval,
+        holds.filter((h) => !h.legacyActorless).length
+      );
       strictEqual(reason, "no_runnable_work_held");
     }
     const item = {

@@ -46,7 +46,9 @@ test("agent browser uses local Chromium and keeps form data and evidence workspa
   `);
   // Mirror the actor column read by browserOwnerPredicate (migration 0083).
   // This fixture does not replay all personal connector policies.
-  await pg.exec('ALTER TABLE "AgentTask" ADD COLUMN IF NOT EXISTS "actorUserId" uuid');
+  await pg.exec(
+    'ALTER TABLE "AgentTask" ADD COLUMN IF NOT EXISTS "actorUserId" uuid'
+  );
   localDb = drizzle(pg);
 
   const site = await startTestSite(0);
@@ -68,7 +70,9 @@ test("agent browser uses local Chromium and keeps form data and evidence workspa
   vi.stubEnv("BROWSER_LOOPBACK_ACKNOWLEDGED", "0");
   const { browserRuntime } = await import("@/lib/browser/runtime");
   const { createBrowserTools } = await import("@/lib/ai/tools/browser");
-  const { listEvidence, listEvents, listSessions } = await import("@/lib/browser/sessions");
+  const { listEvidence, listEvents, listSessions } = await import(
+    "@/lib/browser/sessions"
+  );
   const runtime = browserRuntime();
   onTestFinished(() => runtime.closeAll());
 
@@ -153,12 +157,12 @@ test("agent browser uses local Chromium and keeps form data and evidence workspa
   expect(bytes.length).toBeGreaterThan(1000);
   expect(bytes.length).toBe(shot.bytes);
   expect(bytes.length).toBe(row.bytes);
-  expect(
-    await listEvidence(otherOrganizationId, sessionId, userId)
-  ).toEqual([]);
-  expect(
-    await listEvidence(organizationId, sessionId, randomUUID())
-  ).toEqual([]);
+  expect(await listEvidence(otherOrganizationId, sessionId, userId)).toEqual(
+    []
+  );
+  expect(await listEvidence(organizationId, sessionId, randomUUID())).toEqual(
+    []
+  );
   expect(await listEvents(organizationId, sessionId, randomUUID())).toEqual([]);
   const events = await listEvents(organizationId, sessionId, userId);
   expect(events.find((event) => event.kind === "type")?.detail).toEqual({
